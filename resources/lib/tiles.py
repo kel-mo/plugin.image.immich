@@ -18,7 +18,7 @@ DIM = 0.5                                # photo brightness behind the name
 SHADOW = 200                             # darkness of the halo round the name, of 255
 OVER = 201                               # px: a skin's font may hint badly below this, as Estuary's does; names are drawn larger and shrunk
 FOLDERS = {'timeline': 30000, 'memories': 30017, 'people': 30012, 'places': 30014,
-           'favourites': 30021, 'albums': 30001, 'videos': 30025, 'tags': 30027, 'folders': 30028, 'archive': 30029,
+           'favourites': 30021, 'albums': 30001, 'partners': 30030, 'videos': 30025, 'tags': 30027, 'folders': 30028, 'archive': 30029,
            'search_menu': 30022, 'shuffle': 30026}   # shuffle: Shuffle everything
 FONT_DIRS = ('special://skin/fonts', 'special://home/media/Fonts', 'special://xbmc/media/Fonts')
 

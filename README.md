@@ -4,8 +4,8 @@
 
 View the photos and videos of your self-hosted [Immich](https://immich.app)
 server on Kodi. Browse *On this day*, the timeline, people and pets, places,
-albums, favourites, videos, tags, folders and the archive, or search by
-description ("beach at sunset"). Or sit
+albums, favourites, partners' libraries, videos, tags, folders and the archive, or
+search by description ("beach at sunset"). Or sit
 back and watch them as a slideshow that crossfades and slowly pans and zooms
 across each photo.
 
@@ -35,7 +35,8 @@ address. Then pick one:
   browser, open *Account settings → API keys* and create a key. It needs at least
   `asset.read`, `asset.view`, `album.read` and `user.read`. Add `asset.download`
   for full resolution photos, `person.read` for people, `memory.read` for *On
-  this day*, `tag.read` for tags and `folder.read` for folders.
+  this day*, `partner.read` for partners, `tag.read` for tags and `folder.read` for
+  folders.
 
 ## Slideshow
 

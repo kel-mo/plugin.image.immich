@@ -18,7 +18,7 @@ MIN_SERVER = (4, 0, 1)                   # the oldest release Immich still fixes
 TIMEOUT = 30
 PAGE = 1000
 SCOPES = ('asset.read', 'asset.view', 'asset.download', 'album.read', 'user.read', 'person.read', 'memory.read',
-          'tag.read', 'folder.read')                      # for the keys we make: reading only
+          'partner.read', 'tag.read', 'folder.read')                      # for the keys we make: reading only
 
 
 class ApiError(Exception):
@@ -201,6 +201,10 @@ class ImmichClient:
 
     def albums(self):
         return self.get('/albums') or []
+
+    def partners(self):
+        """People who share their library with this account."""
+        return self.get('/partners', direction='shared-with') or []
 
     def has_people(self):
         res = self.get('/people', page=1, size=1, withHidden='false') or {}

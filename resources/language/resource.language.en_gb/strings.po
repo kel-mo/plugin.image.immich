@@ -130,6 +130,10 @@ msgctxt "#30029"
 msgid "Archive"
 msgstr ""
 
+msgctxt "#30030"
+msgid "Partners"
+msgstr ""
+
 # Settings 30100-30599
 
 msgctxt "#30100"
