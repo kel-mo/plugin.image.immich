@@ -109,7 +109,7 @@ class ImmichClient:
             data = json.dumps(body).encode('utf-8')
             extra['Content-Type'] = 'application/json'
         req = Request(url, data=data, headers=self.headers(extra), method=method)
-        kodi.debug('{} {}'.format(method, url))
+        kodi.log('{} {}'.format(method, url))
         try:
             with urlopen(req, timeout=timeout or self.timeout, context=self.ssl_ctx) as resp:
                 payload = resp.read()

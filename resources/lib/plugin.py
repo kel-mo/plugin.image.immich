@@ -415,18 +415,18 @@ def run(argv):
     HANDLE = int(argv[1])
     params = dict(parse_qsl(argv[2].lstrip('?')))
     action = params.get('action', 'root')
-    kodi.debug('action={} params={}'.format(action, json.dumps(params)))
+    kodi.log('action={} params={}'.format(action, json.dumps(params)))
     try:
         dispatch(action, params)
     except AuthError as e:
         kodi.error(str(e))
         end(False)
     except ApiError as e:
-        kodi.log('request failed: {}'.format(e), xbmc.LOGERROR)
+        kodi.log('request failed: {}'.format(e))
         kodi.error(str(e))
         end(False)
     except Exception as e:  # keep Kodi from waiting on a listing that never ends
-        kodi.log(traceback.format_exc(), xbmc.LOGERROR)
+        kodi.log(traceback.format_exc())
         kodi.error(str(e))
         end(False)
 
@@ -484,5 +484,5 @@ def dispatch(action, params):
     elif action in ('video', 'clip'):
         video(ImmichClient(), params['id'], clip=action == 'clip')
     else:
-        kodi.log('unknown action {}'.format(action), xbmc.LOGWARNING)
+        kodi.log('unknown action {}'.format(action))
         end(False)

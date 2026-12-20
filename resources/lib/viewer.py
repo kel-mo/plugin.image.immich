@@ -60,7 +60,7 @@ def skin_slowdown():
             if found and float(found.group(1)) > 0:
                 _slowdown = float(found.group(1))
         except (RuntimeError, OSError, ValueError) as e:
-            kodi.log('skin effectslowdown unknown: {}'.format(e), xbmc.LOGWARNING)
+            kodi.log('skin effectslowdown unknown: {}'.format(e))
     return _slowdown
 
 
@@ -212,7 +212,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
         try:
             batch = self.more()
         except ApiError as e:
-            kodi.log('shuffle refill failed: {}'.format(e), xbmc.LOGWARNING)
+            kodi.log('shuffle refill failed: {}'.format(e))
             return
         if self.screensaver or not kodi.setting_bool('videos'):
             batch = [a for a in batch if a['image']]
@@ -231,7 +231,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
                 try:
                     thumbhash.write_png(path, *thumbhash.decode(asset['thumbhash']))
                 except (ValueError, IndexError, OSError) as e:
-                    kodi.log('thumbhash failed: {}'.format(e), xbmc.LOGWARNING)
+                    kodi.log('thumbhash failed: {}'.format(e))
                     return self.client.thumb_url(asset['id'])
             return path
         return self.client.thumb_url(asset['id'])
@@ -242,7 +242,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
             try:
                 self.raws[asset['id']] = self.quick.asset_raw(asset['id'])
             except ApiError as e:
-                kodi.log('asset lookup failed: {}'.format(e), xbmc.LOGWARNING)
+                kodi.log('asset lookup failed: {}'.format(e))
                 return None
         return self.raws[asset['id']]
 

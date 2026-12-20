@@ -96,7 +96,7 @@ def pick(client, key, day, skip=()):
         try:
             found = sorted((a for a in source(client) if a.get('image')), key=lambda a: a['id'])
         except ApiError as e:
-            kodi.debug('tile {}: {} failed: {}'.format(key, source.__name__, e))
+            kodi.log('tile {}: {} failed: {}'.format(key, source.__name__, e))
             continue
         fresh = [a for a in found if a['id'] not in skip]
         if fresh:
@@ -243,7 +243,7 @@ def refresh(client, monitor):
     done, used = 0, set()
     labels = [(k, kodi.L(i)) for k, i in FOLDERS.items()]
     if not all(label for _, label in labels):           # Kodi has this version's strings only after a restart
-        kodi.debug('tiles: names not loaded yet')
+        kodi.log('tiles: names not loaded yet')
         return 0
     size = text_size([label for _, label in labels])
     for key, label in labels:
@@ -257,7 +257,7 @@ def refresh(client, monitor):
             render(client.image(asset['id']), label, os.path.join(tile_dir(), '{}-{}.jpg'.format(key, name)), size)
             done += 1
         except (ApiError, OSError, ValueError) as e:        # PIL raises OSError for unreadable images
-            kodi.debug('tile {}: {}'.format(key, e))
+            kodi.log('tile {}: {}'.format(key, e))
     if done:
         with open(stamp(), 'w') as f:
             f.write(drawing(day))                         # the day it started, should it run past midnight

@@ -40,7 +40,7 @@ def run():
                     if not tiles.refresh(ImmichClient(url, key, timeout=TILE_TIMEOUT), monitor):
                         wait = TILE_RETRY
                 except Exception:                   # never take the proxy down with it
-                    kodi.log('tiles failed: {}'.format(traceback.format_exc()), xbmc.LOGWARNING)
+                    kodi.log('tiles failed: {}'.format(traceback.format_exc()))
                     wait = TILE_RETRY
     finally:
         proxy.stop(server)

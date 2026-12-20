@@ -47,12 +47,8 @@ def set_setting(key, value):
     ADDON.setSetting(key, str(value) if value is not None else '')
 
 
-def log(msg, level=xbmc.LOGINFO):
-    xbmc.log('[{}] {}'.format(ADDON_ID, msg), level)
-
-
-def debug(msg):
-    log(msg, xbmc.LOGDEBUG)
+def log(msg):
+    xbmc.log('[{}] {}'.format(ADDON_ID, msg), xbmc.LOGDEBUG)
 
 
 def notify(message, heading=None, icon=None, time=4000):
@@ -67,7 +63,7 @@ def jsonrpc(method, **params):
     payload = {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}
     result = json.loads(xbmc.executeJSONRPC(json.dumps(payload)))
     if 'error' in result:
-        log('JSON-RPC {} failed: {}'.format(method, result['error']), xbmc.LOGWARNING)
+        log('JSON-RPC {} failed: {}'.format(method, result['error']))
         return None
     return result.get('result')
 

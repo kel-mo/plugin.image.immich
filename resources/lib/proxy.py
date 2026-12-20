@@ -15,7 +15,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-import xbmc
 import xbmcgui
 
 from . import api, backdrop, kodi
@@ -95,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
         super().finish()
 
     def log_message(self, fmt, *args):
-        kodi.debug('proxy: ' + fmt % args)
+        kodi.log('proxy: ' + fmt % args)
 
     def do_HEAD(self):
         self.relay()
@@ -126,14 +125,14 @@ class Handler(BaseHTTPRequestHandler):
             ctype = resp.headers.get_content_type()
             if whole(resp) and PHOTO.match(path) and FULLSIZE.search(self.path) and \
                     (ctype in UNDECODABLE or named and ctype not in SNIFFED):
-                kodi.debug('proxy: {} is {}, sending its preview'.format(path, ctype))
+                kodi.log('proxy: {} is {}, sending its preview'.format(path, ctype))
                 resp.close()
                 req = Request('{}{}?size=preview&edited=true'.format(base_url, path), headers=headers, method=self.command)
                 resp = urlopen(req, timeout=TIMEOUT, context=self.server.ssl_ctx)
         except HTTPError as e:                  # 304 and 416 included
             resp = e
         except (URLError, socket.timeout, OSError) as e:
-            kodi.log('proxy: {} failed: {}'.format(path, e), xbmc.LOGWARNING)
+            kodi.log('proxy: {} failed: {}'.format(path, e))
             if not self.send_kept(path):
                 announce(path, self.path, 'away')
                 self.send_error(502)
@@ -183,7 +182,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.photos.move_to_end(self.path)
         if not found:
             return False
-        kodi.debug('proxy: {} sent from its copy'.format(path))
+        kodi.log('proxy: {} sent from its copy'.format(path))
         ctype, data = found
         if self.send_bytes(ctype or 'image/jpeg', data) and self.command == 'GET':
             announce(path, self.path)
@@ -226,12 +225,12 @@ class Handler(BaseHTTPRequestHandler):
             with urlopen(req, timeout=TIMEOUT, context=self.server.ssl_ctx) as resp:
                 data = resp.read()
         except (HTTPError, URLError, socket.timeout, OSError, ValueError, LookupError) as e:
-            kodi.log('proxy: fanart {} failed: {}'.format(asset_id, e), xbmc.LOGWARNING)
+            kodi.log('proxy: fanart {} failed: {}'.format(asset_id, e))
             return self.send_error(502)
         try:
             data = backdrop.compose(data)
         except (OSError, ValueError) as e:              # PIL raises OSError for unreadable images
-            kodi.log('proxy: fanart {} not composed: {}'.format(asset_id, e), xbmc.LOGWARNING)
+            kodi.log('proxy: fanart {} not composed: {}'.format(asset_id, e))
         self.send_response(200)
         self.send_header('Content-Type', 'image/jpeg' if data[:2] == b'\xff\xd8' else 'image/png' if data[:4] == b'\x89PNG' else 'image/webp')
         self.send_header('Content-Length', str(len(data)))
@@ -253,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
                 with urlopen(req, timeout=TIMEOUT, context=self.server.ssl_ctx) as resp:
                     ctype, data = resp.headers.get('Content-Type') or 'video/mp4', resp.read(CLIP_MAX + 1)
             except (HTTPError, URLError, socket.timeout, OSError, IncompleteRead) as e:
-                kodi.log('proxy: clip {} failed: {}'.format(asset_id, e), xbmc.LOGWARNING)
+                kodi.log('proxy: clip {} failed: {}'.format(asset_id, e))
                 return self.send_error(502)
             if len(data) > CLIP_MAX:
                 return self.send_error(502)
@@ -327,7 +326,7 @@ def retime(data, speed):
     try:
         walk(0, len(out))
     except (ValueError, struct.error) as e:
-        kodi.log('proxy: clip not retimed: {}'.format(e), xbmc.LOGWARNING)
+        kodi.log('proxy: clip not retimed: {}'.format(e))
         return None
     if b'vide' not in tracks or b'soun' in tracks:
         return None
@@ -374,7 +373,7 @@ def start():
         except OSError:
             continue
     else:
-        kodi.log('proxy: no free port from {}'.format(PORT), xbmc.LOGERROR)
+        kodi.log('proxy: no free port from {}'.format(PORT))
         return None
     threading.Thread(target=server.serve_forever, daemon=True).start()
     xbmcgui.Window(10000).setProperty(PROPERTY, str(port))

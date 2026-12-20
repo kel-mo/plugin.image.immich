@@ -2,7 +2,6 @@
 """Ken Burns screensaver: the slideshow viewer, photos only, until Kodi wakes up."""
 import random
 
-import xbmc
 
 from . import kodi, plugin, viewer
 from .api import ApiError, ImmichClient
@@ -31,7 +30,7 @@ def album_photos(client):
         try:
             found.update((a['id'], a) for a in photos(client, 'album', album_id=album_id))
         except ApiError as e:                   # album gone since it was picked
-            kodi.log('screensaver: album {}: {}'.format(album_id, e), xbmc.LOGWARNING)
+            kodi.log('screensaver: album {}: {}'.format(album_id, e))
     return list(found.values())
 
 
@@ -42,7 +41,7 @@ def random_album_photos(client, skip=None):
     for a in albums:                            # some hold only videos
         found = photos(client, 'album', album_id=a['id'])
         if found:
-            kodi.debug('screensaver: album {}'.format(a.get('albumName')))
+            kodi.log('screensaver: album {}'.format(a.get('albumName')))
             return a['id'], found
     return skip, []
 
@@ -75,7 +74,7 @@ def run():
         if not assets and source != 'random':      # nothing on this day, no favourites, matches or albums
             source, assets = 'random', photos(client, 'random')
     except ApiError as e:
-        kodi.log('screensaver: {}'.format(e), xbmc.LOGWARNING)
+        kodi.log('screensaver: {}'.format(e))
         return
     if not in_order(source):
         random.shuffle(assets)
