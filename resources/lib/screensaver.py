@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Ken Burns screensaver: the slideshow viewer, photos only, until Kodi wakes up."""
+"""The photos for the screensaver, which is Kodi's own slideshow."""
 import random
 
+import xbmc
 
-from . import kodi, plugin, viewer
-from .api import ApiError, ImmichClient
+from . import kodi, plugin
+from .api import ApiError
 
 SOURCES = ('memories', 'random', 'favourites', 'search', 'albums', 'random_album')
 ALBUM_SOURCES = ('albums', 'random_album')
+ENOUGH = 500                             # photos from random albums before Kodi starts over
 
 
 def photos(client, source, **params):
@@ -34,48 +36,42 @@ def album_photos(client):
     return list(found.values())
 
 
-def random_album_photos(client, skip=None):
-    """(album id, photos) of a random album other than skip; (skip, []) when there's no other."""
-    albums = [a for a in client.albums() if a.get('assetCount') and a['id'] != skip]
+def random_album_photos(client, mixed):
+    """The photos of random albums, one album after another."""
+    albums = [a for a in client.albums() if a.get('assetCount')]
     random.shuffle(albums)
-    for a in albums:                            # some hold only videos
-        found = photos(client, 'album', album_id=a['id'])
-        if found:
-            kodi.log('screensaver: album {}'.format(a.get('albumName')))
-            return a['id'], found
-    return skip, []
+    found = []
+    for a in albums:
+        album = photos(client, 'album', album_id=a['id'])
+        if mixed:
+            random.shuffle(album)
+        found += album
+        if len(found) >= ENOUGH:
+            break
+    return found
 
 
-def next_albums(client, album_id, mixed):
-    """Another random album each time the viewer nears the end of one, so one album doesn't play over and over."""
-    current = [album_id]
-
-    def more():
-        current[0], found = random_album_photos(client, skip=current[0])
+def pick(client):
+    source = SOURCES[min(max(kodi.setting_int('screensaver_source'), 0), len(SOURCES) - 1)]
+    query = kodi.setting('screensaver_query').strip()
+    mixed = not in_order(source)
+    if source == 'random_album':
+        found = random_album_photos(client, mixed)
+    else:
+        if source == 'albums':
+            found = album_photos(client)
+        else:
+            found = photos(client, source, query=query) if source != 'search' or query else []
         if mixed:
             random.shuffle(found)
-        return found
-    return more
+    return found or photos(client, 'random')       # nothing on this day, no favourites, matches or albums
 
 
-def run():
+def slides(client):
     try:
-        client = ImmichClient()
-        source = SOURCES[min(max(kodi.setting_int('screensaver_source'), 0), len(SOURCES) - 1)]
-        query = kodi.setting('screensaver_query').strip()
-        more = None
-        if source == 'albums':
-            assets = album_photos(client)
-        elif source == 'random_album':
-            album_id, assets = random_album_photos(client)
-            more = next_albums(client, album_id, not in_order(source))
-        else:
-            assets = photos(client, source, query=query) if source != 'search' or query else []
-        if not assets and source != 'random':      # nothing on this day, no favourites, matches or albums
-            source, assets = 'random', photos(client, 'random')
-    except ApiError as e:
+        found = pick(client)
+        if xbmc.getCondVisibility('System.ScreenSaverActive'):      # or the slideshow opens after Kodi woke up
+            return plugin.list_slides(client, found)
+    except ApiError as e:                           # no message over the screensaver
         kodi.log('screensaver: {}'.format(e))
-        return
-    if not in_order(source):
-        random.shuffle(assets)
-    viewer.play(client, assets, more=client.random if source == 'random' else more, screensaver=True)
+    plugin.end(False)

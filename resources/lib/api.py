@@ -184,9 +184,6 @@ class ImmichClient:
                 return out
             page += 1
 
-    def asset_raw(self, asset_id):
-        return self.get('/assets/{}'.format(quote(asset_id))) or {}
-
     def cities(self):
         """One asset per city, carrying the city, state and country."""
         return self.get('/search/cities') or []
@@ -218,7 +215,7 @@ class ImmichClient:
             page += 1
         return out
 
-    def random(self, size=250, **filters):
+    def random(self, size=PAGE, **filters):
         body = dict(filters, size=size, withExif=True, visibility='timeline')   # skips live-photo clips, archive
         return [from_asset(a) for a in self.post('/search/random', body) or []]
 
@@ -251,13 +248,6 @@ class ImmichClient:
 
     def video_url(self, asset_id):
         return self.media_url('/assets/{}/video/playback'.format(asset_id))
-
-    def clip_url(self, asset_id):
-        """A moving photo's own clip, slowed down by the proxy."""
-        return proxy_address() + '/clip/' + asset_id
-
-    def original_url(self, asset_id):
-        return self.media_url('/assets/{}/original'.format(asset_id))
 
 
 def _filters(filters):
@@ -296,20 +286,10 @@ def from_bucket(row):
     if taken is not None:
         taken += timedelta(hours=row.get('localOffsetHours') or 0)
     return {'id': row['id'], 'image': bool(row.get('isImage')), 'taken': taken,
-            'ratio': row.get('ratio') or 1.0, 'duration': _seconds(row.get('duration')),
-            'city': row.get('city'), 'country': row.get('country'),
-            'live': row.get('livePhotoVideoId'), 'favorite': bool(row.get('isFavorite')),
-            'thumbhash': row.get('thumbhash')}
+            'duration': _seconds(row.get('duration')), 'city': row.get('city'), 'country': row.get('country')}
 
 
 def from_asset(a):
     exif = a.get('exifInfo') or {}
-    width, height = exif.get('exifImageWidth') or a.get('width'), exif.get('exifImageHeight') or a.get('height')
-    if exif.get('orientation') in ('5', '6', '7', '8', 5, 6, 7, 8):
-        width, height = height, width
     return {'id': a['id'], 'image': a.get('type') != 'VIDEO', 'taken': _iso(a.get('localDateTime')),
-            'ratio': (width / height) if width and height else 1.0,
-            'duration': _seconds(a.get('duration')), 'city': exif.get('city'),
-            'country': exif.get('country'), 'live': a.get('livePhotoVideoId'),
-            'favorite': bool(a.get('isFavorite')), 'thumbhash': a.get('thumbhash'),
-            'mime': a.get('originalMimeType'), 'width': width, 'height': height}
+            'duration': _seconds(a.get('duration')), 'city': exif.get('city'), 'country': exif.get('country')}

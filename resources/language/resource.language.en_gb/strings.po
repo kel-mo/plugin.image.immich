@@ -144,68 +144,8 @@ msgctxt "#30108"
 msgid "Signed in as"
 msgstr ""
 
-msgctxt "#30200"
-msgid "Slideshow"
-msgstr ""
-
-msgctxt "#30201"
-msgid "Time per photo"
-msgstr ""
-
-msgctxt "#30202"
-msgid "{0:d} s"
-msgstr ""
-
-msgctxt "#30203"
-msgid "Crossfade"
-msgstr ""
-
-msgctxt "#30204"
-msgid "{0:.1f} s"
-msgstr ""
-
-msgctxt "#30205"
-msgid "Pan and zoom"
-msgstr ""
-
-msgctxt "#30206"
-msgid "Slowly zoom and pan across each photo (Ken Burns effect)."
-msgstr ""
-
-msgctxt "#30207"
-msgid "Zoom"
-msgstr ""
-
-msgctxt "#30208"
-msgid "{0:d} %"
-msgstr ""
-
 msgctxt "#30209"
 msgid "Shuffle"
-msgstr ""
-
-msgctxt "#30210"
-msgid "Play videos"
-msgstr ""
-
-msgctxt "#30211"
-msgid "Show date and place"
-msgstr ""
-
-msgctxt "#30212"
-msgid "Press Info during the slideshow to show or hide it."
-msgstr ""
-
-msgctxt "#30213"
-msgid "Show clock"
-msgstr ""
-
-msgctxt "#30214"
-msgid "Open photos in the Immich viewer"
-msgstr ""
-
-msgctxt "#30215"
-msgid "Off: use the Kodi picture viewer instead."
 msgstr ""
 
 msgctxt "#30216"
@@ -214,14 +154,6 @@ msgstr ""
 
 msgctxt "#30217"
 msgid "Loads the original photo instead of a 1440 pixel preview. Slower, especially on small devices. The API key needs the asset.download permission."
-msgstr ""
-
-msgctxt "#30218"
-msgid "Smooth zoom"
-msgstr ""
-
-msgctxt "#30219"
-msgid "Stops fine detail such as sand or leaves from shimmering while photos zoom. Needs a Kodi build that supports mipmapped textures; on other builds it looks worse, so leave it off."
 msgstr ""
 
 msgctxt "#30220"
@@ -238,14 +170,6 @@ msgstr ""
 
 msgctxt "#30223"
 msgid "For months, years, albums, people, places, favourites and memories, in lists and slideshows. Search results stay best match first."
-msgstr ""
-
-msgctxt "#30224"
-msgid "Play moving photo clips"
-msgstr ""
-
-msgctxt "#30225"
-msgid "When you step to a moving photo by hand, its short clip plays once, slowed down."
 msgstr ""
 
 msgctxt "#30300"
@@ -289,7 +213,7 @@ msgid "Favourites"
 msgstr ""
 
 msgctxt "#30405"
-msgid "Ken Burns is always on in the screensaver. When there are no photos to show, random ones are used instead."
+msgid "When there are no photos to show, random ones are used instead. Time per photo and pan and zoom follow Kodi's slideshow settings, under Player > Pictures."
 msgstr ""
 
 msgctxt "#30406"
@@ -321,7 +245,7 @@ msgid "Random album"
 msgstr ""
 
 msgctxt "#30413"
-msgid "Mix the photos of the albums. When off, each album plays from start to finish, one album after another, following Photo order in the Slideshow settings. Each time, a random album goes first."
+msgid "Mix the photos of the albums. When off, each album plays from start to finish, one album after another, following Photo order in the Browsing settings. Each time, a random album goes first."
 msgstr ""
 
 # Messages 30600-30699
@@ -366,20 +290,8 @@ msgctxt "#30627"
 msgid "The API key is not allowed to do this. Check its permissions in Immich."
 msgstr ""
 
-# Viewer 30700-30799
-
-msgctxt "#30700"
-msgid "Paused"
-msgstr ""
+# Slideshow 30700-30799
 
 msgctxt "#30701"
 msgid "Nothing to show"
-msgstr ""
-
-msgctxt "#30702"
-msgid "Full resolution needs an API key with the asset.download permission. Showing previews."
-msgstr ""
-
-msgctxt "#30703"
-msgid "Can't get photos from Immich."
 msgstr ""

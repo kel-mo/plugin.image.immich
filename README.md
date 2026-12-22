@@ -5,12 +5,11 @@
 View the photos and videos of your self-hosted [Immich](https://immich.app)
 server on Kodi. Browse *On this day*, the timeline, people and pets, places,
 albums and favourites, or search by description ("beach at sunset"). Or sit
-back and watch them as a slideshow that crossfades and slowly pans and zooms
-across each photo.
+back and watch them in Kodi's own slideshow, or as the screensaver.
 
 View only: the add-on never changes anything on the server.
 
-Needs Immich 2.0 or newer, and Kodi 22.
+Needs Immich 2.0 or newer, and Kodi 23.
 
 ## Install
 
@@ -34,21 +33,22 @@ Needs Immich 2.0 or newer, and Kodi 22.
 ## Slideshow
 
 Pick *Play slideshow* at the top of any list of photos, or from the context
-menu of a year, month, person, place or album. *Shuffle everything* plays random photos from the whole
-library. During the slideshow:
+menu of a year, month, person, place or album. *Shuffle everything* plays
+random photos from the whole library.
 
-| Key | Does |
-|---|---|
-| Left / Right | Previous / next |
-| Select, Play, Pause | Pause or resume |
-| Info | Caption, caption and photo details, or nothing |
-| Back | Close |
+It is Kodi's own slideshow, so its settings are Kodi's too: time per photo, pan
+and zoom, shuffle and the date are under *Settings → Player → Pictures*. *Show
+video files in listings*, under *Settings → Media → Pictures*, also decides
+whether slideshows play videos.
 
-Photos play oldest first; *Photo order* turns that around. Time per photo,
-crossfade, pan and zoom, shuffle and videos are also in the
-add-on settings. *Smooth zoom* stops fine detail such as sand or leaves from
-shimmering while photos zoom; it needs a Kodi build with mipmapped textures
-(the `mipmap` texture attribute) and looks worse without one.
+Photos play oldest first; *Photo order* in the add-on's Browsing settings turns
+that around. *Full resolution* there loads the originals, which HDR photos need.
+
+## Screensaver
+
+Pick Immich under *Settings → Interface → Screensaver*. It shows photos from
+*On this day*, favourites, a search, the albums you choose, random albums or the
+whole library. It leaves an open photo or a paused video on the screen.
 
 ## On the home screen
 
@@ -62,6 +62,4 @@ shimmering while photos zoom; it needs a Kodi build with mipmapped textures
 
 ---
 
-GPL-2.0-or-later. The thumbhash decoder is ported from
-[evanw/thumbhash](https://github.com/evanw/thumbhash) (MIT). Not affiliated with the
-Immich project.
+GPL-2.0-or-later. Not affiliated with the Immich project.

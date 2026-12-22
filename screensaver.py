@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from resources.lib import screensaver
+import xbmc
 
 if __name__ == '__main__':
-    screensaver.run()
+    if not xbmc.getCondVisibility('Player.HasVideo | Window.IsActive(slideshow)'):
+        xbmc.executebuiltin('SlideShow(plugin://plugin.image.immich/?action=screensaver,notrandom)')

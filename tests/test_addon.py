@@ -1,9 +1,9 @@
 """Offline regression tests against the fake server; never the real one or the real Kodi settings."""
 import io
 import os
+import runpy
 import shutil
 import socket
-import struct
 import sys
 import tempfile
 import threading
@@ -89,14 +89,13 @@ import xbmcaddon
 import xbmcgui
 import xbmcplugin
 
-from resources.lib import api, backdrop, items, kodi, plugin, proxy, service, signin, tiles, viewer
+from resources.lib import api, backdrop, kodi, plugin, proxy, screensaver, service, signin, tiles
 
 try:
     import PIL                                          # in Kodi's flatpak Python, not always on the host
 except ImportError:
     PIL = None
 
-THUMBHASH = '1QcSHQRnh493V4dIh4eXh1h4kJUI'
 SCHEMES = {'immich': 'http://immich', 'immich:2283': 'http://immich:2283', 'photos.local': 'http://photos.local',
            'nas.lan:2283': 'http://nas.lan:2283', '192.168.1.5:2283': 'http://192.168.1.5:2283',
            '127.0.0.1': 'http://127.0.0.1', '169.254.1.1': 'http://169.254.1.1',
@@ -115,68 +114,6 @@ def tearDownModule():
     if HOME is not None:
         os.environ['HOME'] = HOME
     shutil.rmtree(SCRATCH, ignore_errors=True)
-
-
-def png_alpha(path):
-    """Rows of alpha values from an 8-bit RGBA PNG, without PIL."""
-    import struct
-    import zlib
-    data = open(path, 'rb').read()
-    pos, chunks, w = 8, b'', 0
-    while pos < len(data):
-        size, kind = struct.unpack('>I4s', data[pos:pos + 8])
-        body = data[pos + 8:pos + 8 + size]
-        if kind == b'IHDR':
-            w, _, depth, colour = struct.unpack('>IIBB', body[:10])
-            assert (depth, colour) == (8, 6), 'expects 8-bit RGBA'
-        elif kind == b'IDAT':
-            chunks += body
-        pos += 12 + size
-    raw, stride, rows, prev = zlib.decompress(chunks), w * 4, [], bytearray(w * 4)
-    for i in range(0, len(raw), stride + 1):
-        kind, line = raw[i], bytearray(raw[i + 1:i + 1 + stride])
-        for x in range(stride):
-            a = line[x - 4] if x >= 4 else 0
-            b, c = prev[x], prev[x - 4] if x >= 4 else 0
-            if kind == 1:
-                line[x] = (line[x] + a) & 255
-            elif kind == 2:
-                line[x] = (line[x] + b) & 255
-            elif kind == 3:
-                line[x] = (line[x] + (a + b) // 2) & 255
-            elif kind == 4:
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
-        rows.append(line[3::4])
-        prev = line
-    return rows
-
-
-def make_viewer(assets):
-    return viewer.Viewer('script-immich-viewer.xml', ROOT, 'default', '1080i',
-                         client=api.ImmichClient(), assets=assets, start=0, autoplay=True)
-
-
-class Music(xbmc.Player):
-    def isPlaying(self):
-        return True
-
-
-class Video(Music):
-    def isPlayingVideo(self):
-        return True
-
-
-class Clip(Video):
-    def __init__(self, position, length):
-        self.position, self.length = position, length
-
-    def getTime(self):
-        return self.position
-
-    def getTotalTime(self):
-        return self.length
 
 
 class CutOff:
@@ -228,9 +165,6 @@ class ReadErrors(unittest.TestCase):
         probe = plugin.Probe()
         self.assertIs(probe(api.ImmichClient(BROKEN, 'k').albums, True, False), False)
         self.assertTrue(probe.offline)
-        window = make_viewer([])
-        window.raws, window.quick = {}, api.ImmichClient(BROKEN, 'k')
-        self.assertIsNone(window.raw({'id': 'c4ca4238-a0b9-2382-0dcc-509a6f75849b'}))
 
 
 class Refusals(unittest.TestCase):
@@ -316,99 +250,92 @@ class Proxy(unittest.TestCase):
             urlopen(f'{self.base}/fanart/person/0000', timeout=10)          # nobody, so no photo
         self.assertEqual(got.exception.code, 502)
 
-    def test_clip_slowed_and_served_in_ranges(self):
-        url = f'{self.base}/clip/{self.asset}'
-        slowed = proxy.retime(mock_immich.clip_mp4(), proxy.CLIP_SPEED)
-        with urlopen(url, timeout=10) as resp:
-            self.assertEqual((resp.status, resp.headers['Content-Type'], resp.read()), (200, 'video/mp4', slowed))
-        with urlopen(Request(url, headers={'Range': 'bytes=10-19'}), timeout=10) as resp:
-            self.assertEqual((resp.status, resp.headers['Content-Range'], resp.read()),
-                             (206, f'bytes 10-19/{len(slowed)}', slowed[10:20]))
-        with urlopen(Request(url, headers={'Range': f'bytes={len(slowed) - 4}-'}), timeout=10) as resp:
-            self.assertEqual(resp.read(), slowed[-4:])
-        with urlopen(Request(url, method='HEAD'), timeout=10) as resp:
-            self.assertEqual((resp.headers['Content-Length'], resp.read()), (str(len(slowed)), b''))
-        with self.assertRaises(HTTPError) as got:
-            urlopen(Request(url, headers={'Range': f'bytes={len(slowed)}-'}), timeout=10)
-        self.assertEqual(got.exception.code, 416)
-
-    def done(self, since):
-        entries = [e.rpartition('@') for e in xbmcgui.Window(10000).getProperty(proxy.DONE).split()]
-        return [name for name, _, at in entries if float(at) >= since]
-
-    def test_finished_photo_announced(self):
-        since = time.time()
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize'
-        urlopen(Request(url, method='HEAD'), timeout=10).close()
-        time.sleep(0.2)
-        self.assertEqual(self.done(since), [])
-        with urlopen(url, timeout=10) as resp:
-            resp.read()
-        time.sleep(0.2)
-        self.assertEqual(self.done(since), [f'{self.asset}:fullsize'])
-
-    def failures(self, since):
-        entries = [e.rpartition('@') for e in xbmcgui.Window(10000).getProperty(proxy.FAILED).split()]
-        return [(name, rest.partition(':')[2]) for name, _, rest in entries if float(rest.partition(':')[0]) >= since]
-
     def upstream(self, url):
         settings = {'server_url': url, 'api_key': 'k'}
         with mock.patch.object(kodi, 'fresh_setting', side_effect=settings.get):
             self.monitor.onSettingsChanged()
         self.addCleanup(self.monitor.onSettingsChanged)
 
-    def test_cut_off_photo_not_announced(self):
-        self.upstream(BROKEN)
-        since = time.time()
-        with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize', timeout=10) as resp:
-            try:
-                resp.read()
-            except IncompleteRead:
-                pass
-        time.sleep(0.2)
-        self.assertEqual(self.done(since), [])
-        self.assertEqual(self.failures(since), [(f'{self.asset}:fullsize', 'cut')])
-
-    def test_missing_photo_reported_gone(self):
-        gone = '0000aaaa-0000-0000-0000-000000000000'
-        since = time.time()
-        with self.assertRaises(HTTPError) as got:
-            urlopen(f'{self.base}/api/assets/{gone}/thumbnail?size=preview', timeout=10)
-        self.assertEqual(got.exception.code, 404)
-        time.sleep(0.2)
-        self.assertEqual(self.failures(since), [(f'{gone}:preview', 'gone')])
-
-    def test_recent_photo_sent_again_while_immich_is_away(self):
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=preview&edited=true'
-        with urlopen(url, timeout=10) as resp:
-            photo = resp.read()
-        time.sleep(0.2)
-        self.upstream('http://127.0.0.1:1')
-        since = time.time()
-        with urlopen(url, timeout=10) as resp:
-            self.assertEqual((resp.status, resp.read()), (200, photo))
-        other = mock_immich.ASSETS[1]['id']
-        with self.assertRaises(HTTPError) as got:
-            urlopen(f'{self.base}/api/assets/{other}/thumbnail?size=preview&edited=true', timeout=10)
-        self.assertEqual(got.exception.code, 502)
-        time.sleep(0.2)
-        self.assertEqual(self.done(since), [f'{self.asset}:preview'])
-        self.assertEqual(self.failures(since), [(f'{other}:preview', 'away')])
-
-    def test_photo_asked_for_in_a_range_is_kept(self):
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize'
+    def test_photo_read_again_comes_from_memory(self):
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize'
+        self.server.photos.clear()
         with urlopen(Request(url, headers={'Range': 'bytes=0-'}), timeout=10) as resp:     # as Kodi asks
-            self.assertEqual(resp.status, 206)
             photo = resp.read()
-        with urlopen(Request(url, headers={'Range': 'bytes=0-9'}), timeout=10) as resp:   # only part of it
-            resp.read()
-        time.sleep(0.2)
         self.upstream('http://127.0.0.1:1')
-        with urlopen(Request(url, headers={'Range': 'bytes=0-'}), timeout=10) as resp:
-            self.assertEqual((resp.status, resp.headers['Content-Range'], resp.read()),
-                             (206, f'bytes 0-{len(photo) - 1}/{len(photo)}', photo))
-        with urlopen(Request(url, headers={'Range': 'bytes=10-19'}), timeout=10) as resp:
-            self.assertEqual(resp.read(), photo[10:20])
+        for headers, status, want in (({'Range': 'bytes=0-'}, 206, photo), ({}, 200, photo),
+                                      ({'Range': 'bytes=10-19'}, 206, photo[10:20]), ({'Range': 'bytes=-4'}, 206, photo[-4:])):
+            with self.subTest(headers=headers), urlopen(Request(url, headers=headers), timeout=10) as resp:
+                self.assertEqual((resp.status, resp.headers['Content-Type'], resp.read()), (status, 'image/png', want))
+        with urlopen(Request(url, method='HEAD'), timeout=10) as resp:
+            self.assertEqual((resp.headers['Content-Length'], resp.read()), (str(len(photo)), b''))
+        with self.assertRaises(HTTPError) as got:
+            urlopen(Request(url, headers={'Range': f'bytes={len(photo)}-'}), timeout=10)
+        self.assertEqual(got.exception.code, 416)
+
+    def test_only_whole_photos_kept(self):
+        self.server.photos.clear()
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size='
+        for size, headers in (('thumbnail', {}), ('preview', {'Range': 'bytes=0-9'})):
+            with urlopen(Request(url + size, headers=headers), timeout=10) as resp:
+                resp.read()
+        self.upstream(BROKEN)
+        try:
+            with urlopen(url + 'preview', timeout=10) as resp:
+                resp.read()
+        except IncompleteRead:
+            pass
+        time.sleep(0.2)
+        self.assertEqual(list(self.server.photos), [])
+
+    def test_photo_too_big_to_keep(self):
+        self.server.photos.clear()
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=preview'
+        with mock.patch.object(proxy, 'KEPT_BYTES', 10), urlopen(url, timeout=10) as resp:
+            self.assertGreater(len(resp.read()), 10)
+            time.sleep(0.2)
+        self.assertEqual(list(self.server.photos), [])
+
+    def test_newest_photos_kept_within_bounds(self):
+        server = proxy.Server(0)
+        self.addCleanup(server.server_close)
+        for k in range(6):
+            server.keep(f'/p{k}', 'image/jpeg', b'x')
+        self.assertEqual(list(server.photos), ['/p2', '/p3', '/p4', '/p5'])
+        with mock.patch.object(proxy, 'KEPT_BYTES', 10):
+            server.keep('/big', 'image/jpeg', b'x' * 9)
+        self.assertEqual(list(server.photos), ['/p5', '/big'])
+
+    def test_photo_waits_for_immich(self):
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size='
+        with urlopen(url + 'preview', timeout=10) as resp:
+            photo = resp.read()
+        self.server.photos.clear()
+        answers, tried = [HTTPError('', 503, 'down', {}, None), OSError('no route')], []
+
+        def away(req, **kwargs):
+            tried.append(req.full_url)
+            if answers:
+                raise answers.pop(0)
+            return urlopen(req, **kwargs)
+        with mock.patch.object(proxy, 'urlopen', away), mock.patch.object(proxy, 'RETRY', 0):
+            with urlopen(url + 'preview', timeout=10) as resp:
+                self.assertEqual((resp.status, resp.read(), len(tried)), (200, photo, 3))
+
+    def test_photo_given_up_on(self):
+        self.server.photos.clear()
+        self.upstream('http://127.0.0.1:1')
+        for size, hold in (('thumbnail', 60), ('preview', 0.2)):            # lists don't wait
+            t = time.monotonic()
+            with self.subTest(size=size), mock.patch.object(proxy, 'HOLD', hold), mock.patch.object(proxy, 'RETRY', 0.1), \
+                    self.assertRaises(HTTPError) as got:
+                urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size={size}', timeout=10)
+            self.assertEqual(got.exception.code, 502)
+            self.assertLess(time.monotonic() - t, 5)
+
+    def test_missing_photo_fails_at_once(self):
+        with mock.patch.object(proxy.time, 'sleep') as slept, self.assertRaises(HTTPError) as got:
+            urlopen(f'{self.base}/api/assets/0000aaaa-0000-0000-0000-000000000000/thumbnail?size=preview', timeout=10)
+        self.assertEqual((got.exception.code, slept.called), (404, False))
 
     def test_avif_original_sent_as_its_preview(self):
         avif = next(a['id'] for a in mock_immich.ASSETS if a['n'] % 7 == 3)
@@ -423,7 +350,6 @@ class Proxy(unittest.TestCase):
         named = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize'
         with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize', timeout=10) as resp:
             photo = resp.read()
-        since = time.time()
         with urlopen(named, timeout=10) as resp:
             self.assertEqual((resp.status, resp.read()), (200, photo))
         with urlopen(Request(named, method='HEAD'), timeout=10) as resp:
@@ -431,11 +357,7 @@ class Proxy(unittest.TestCase):
         with urlopen(Request(named, headers={'Range': 'bytes=10-19'}), timeout=10) as resp:   # as for a gain map
             self.assertEqual((resp.status, resp.headers['Content-Range'], resp.read()),
                              (206, f'bytes 10-19/{len(photo)}', photo[10:20]))
-        time.sleep(0.2)
-        self.assertEqual(self.done(since), [f'{self.asset}:fullsize'])
-        self.assertEqual(self.failures(since), [])
-        self.assertEqual(self.server.photos[named[len(self.base):]][1], photo)
-        for other in (f'/api/assets/{self.asset}/original.jpg', f'/api/people/{mock_immich.PEOPLE[0]["id"]}/thumbnail.jpg'):
+        for other in (f'/api/assets/{self.asset}/video/playback.jpg', f'/api/people/{mock_immich.PEOPLE[0]["id"]}/thumbnail.jpg'):
             with self.subTest(other=other), self.assertRaises(HTTPError) as got:
                 urlopen(f'{self.base}{other}', timeout=10)
             self.assertEqual(got.exception.code, 404)
@@ -453,29 +375,7 @@ class Proxy(unittest.TestCase):
                                      ('image/png', b'' if method == 'HEAD' else preview))
         gif = next(a['id'] for a in mock_immich.ASSETS if a['n'] % 7 == 5)
         with urlopen(f'{self.base}/api/assets/{gif}/thumbnail?size=fullsize', timeout=10) as resp:
-            self.assertEqual(resp.headers['Content-Type'], 'image/gif')       # unnamed, so the viewer's choice
-
-    def test_list_thumbnails_not_kept(self):
-        with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size=thumbnail', timeout=10) as resp:
-            resp.read()
-        time.sleep(0.2)
-        self.assertFalse([p for p in self.server.photos if 'size=thumbnail' in p])
-
-    def test_failure_reasons(self):
-        codes = (200, 304, 400, 401, 403, 404, 410, 429, 500, 501, 502, 503, 504)
-        self.assertEqual([proxy.failure(c) for c in codes],
-                         [None, None, 'gone', 'away', 'away', 'gone', 'gone', 'away', 'error', 'error', 'away', 'away',
-                          'away'])
-
-    def test_newest_photos_kept_within_bounds(self):
-        server = proxy.Server(0)
-        self.addCleanup(server.server_close)
-        for k in range(6):
-            server.keep(f'/p{k}', 'image/jpeg', b'x')
-        self.assertEqual(list(server.photos), ['/p2', '/p3', '/p4', '/p5'])
-        with mock.patch.object(proxy, 'PHOTOS_BYTES', 10):
-            server.keep('/big', 'image/jpeg', b'x' * 9)
-        self.assertEqual(list(server.photos), ['/p5', '/big'])
+            self.assertEqual(resp.headers['Content-Type'], 'image/gif')       # unnamed, so as it is
 
     def test_upstream_cut_off(self):
         errors = []
@@ -484,370 +384,10 @@ class Proxy(unittest.TestCase):
             self.monitor.onSettingsChanged()
         self.addCleanup(self.monitor.onSettingsChanged)
         with mock.patch.object(self.server, 'handle_error', side_effect=lambda *a: errors.append(sys.exc_info()[1])):
-            with urlopen(f'{self.base}/api/assets/{self.asset}/original', timeout=10) as resp:
+            with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail', timeout=10) as resp:
                 resp.read()
             time.sleep(0.2)
         self.assertEqual(errors, [])
-
-
-class Retime(unittest.TestCase):
-    def field(self, data, kind, offset, nth=0):
-        at = -1
-        for _ in range(nth + 1):
-            at = data.index(kind, at + 1)
-        return struct.unpack_from('>I', data, at + 4 + offset)[0]
-
-    def test_clocks_slowed_samples_kept(self):
-        slowed = proxy.retime(mock_immich.clip_mp4(), 0.5)
-        self.assertEqual(len(slowed), len(mock_immich.clip_mp4()))
-        self.assertEqual([self.field(slowed, b'mvhd', 16), self.field(slowed, b'tkhd', 20),
-                          self.field(slowed, b'elst', 8)], [3600, 3600, 3600])       # 1.8 s movie, now 3.6
-        self.assertEqual((self.field(slowed, b'mdhd', 12), self.field(slowed, b'mdhd', 16)), (7680, 27648))
-
-    def test_every_track_slowed(self):
-        slowed = proxy.retime(mock_immich.clip_mp4((b'vide', b'meta')), 0.5)
-        self.assertEqual([self.field(slowed, b'mdhd', 12, n) for n in (0, 1)], [7680, 7680])
-
-    def test_left_alone_when_unsafe(self):
-        for data in (mock_immich.clip_mp4((b'vide', b'soun')),      # sound would drift
-                     mock_immich.clip_mp4(fragmented=True),
-                     mock_immich.clip_mp4((b'meta',)),
-                     mock_immich.clip_mp4()[:100],                   # cut off inside the moov
-                     b'not an mp4'):
-            with self.subTest(data=data[:24]):
-                self.assertIsNone(proxy.retime(data, 0.5))
-
-
-class Slideshow(NoProxy):
-    def run_viewer(self, player):
-        assets = api.ImmichClient().search_page(size=2)[0]
-        window = make_viewer(assets)
-        window.actions = [10]
-        with mock.patch.object(xbmc, 'Player', player):
-            window.run()
-        return window
-
-    def test_music_keeps_playing(self):
-        xbmc.BUILTINS.clear()
-        self.run_viewer(Music)
-        self.assertNotIn(viewer.STOP, xbmc.BUILTINS)
-        self.run_viewer(Video)
-        self.assertIn(viewer.STOP, xbmc.BUILTINS)
-
-    def test_one_monitor(self):
-        api.aborting()
-        made = []
-
-        class Counted(xbmc.Monitor):
-            def __init__(self):
-                super().__init__()
-                made.append(self)
-
-        with mock.patch.object(xbmc, 'Monitor', Counted):
-            self.run_viewer(xbmc.Player)
-        self.assertEqual(len(made), 1)
-
-    def test_backdrop_ignores_unsafe_id(self):
-        window = make_viewer([])
-        found = window.backdrop({'id': '../escaped', 'thumbhash': THUMBHASH})
-        self.assertFalse(os.path.exists(os.path.join(kodi.PROFILE, 'escaped.png')))
-        self.assertFalse(found.endswith('.png'))
-        good = window.backdrop({'id': 'c4ca4238-a0b9-2382-0dcc-509a6f75849b', 'thumbhash': THUMBHASH})
-        self.assertTrue(os.path.exists(good))
-
-
-class Recorder:
-    def __init__(self):
-        self.calls = []
-
-    def __getattr__(self, name):
-        return lambda *a, **k: self.calls.append((name,) + a)
-
-    def zooms(self):
-        """(start, end, center) of each zoom animation set, as the control sees them."""
-        found = []
-        for call in self.calls:
-            if call[0] == 'setAnimations':
-                for _, spec in call[1]:
-                    if 'effect=zoom' in spec:
-                        f = dict(p.split('=', 1) for p in spec.split() if '=' in p)
-                        found.append((float(f['start']), float(f['end']), f['center']))
-        return found
-
-    def last(self):
-        """The animations of the last setAnimations call, parsed."""
-        call = [c for c in self.calls if c[0] == 'setAnimations'][-1]
-        return [dict(p.split('=', 1) for p in spec.split() if '=' in p) for _, spec in call[1]]
-
-    def net_zoom(self):
-        """(start, end) of the last zooms set, chained legs combined, to 3 places then 2."""
-        legs = [f for f in self.last() if f['effect'] == 'zoom']
-        start, end = float(legs[0]['start']), float(legs[0]['end'])
-        for f in legs[1:]:
-            start, end = start * float(f['start']) / 100, end * float(f['end']) / 100
-        return round(round(start, 3), 2), round(round(end, 3), 2)
-
-    def net_slide(self):
-        """((x, y) start, (x, y) end) of the last slides set, chained legs added, to 2 places."""
-        legs = [[tuple(float(n) for n in f[k].split(',')) for k in ('start', 'end')]
-                for f in self.last() if f['effect'] == 'slide']
-        if not legs:
-            return None
-        (sx, sy), (ex, ey) = legs[0]
-        for (ax, ay), (bx, by) in legs[1:]:
-            sx, sy, ex, ey = sx + ax, sy + ay, ex + bx, ey + by
-        return (round(sx, 2), round(sy, 2)), (round(ex, 2), round(ey, 2))
-
-    def slides(self):
-        """(start, end, tween, easing, time) of each slide animation set."""
-        found = []
-        for call in self.calls:
-            if call[0] == 'setAnimations':
-                for _, spec in call[1]:
-                    if 'effect=slide' in spec:
-                        f = dict(p.split('=', 1) for p in spec.split() if '=' in p)
-                        pair = lambda v: tuple(float(n) for n in v.split(','))
-                        found.append((pair(f['start']), pair(f['end']), f.get('tween'), f.get('easing'), f['time']))
-        return found
-
-
-OUT = 1.1 * viewer.SUPERSAMPLE                        # photo controls over the screen, at 110%
-
-
-def net(percent):
-    """An on-screen zoom as net_zoom() sees it: shrunk to 3 places, then 2."""
-    return round(round(percent / OUT, 3), 2)
-
-
-class KenBurns(NoProxy):
-    def viewer(self, kenburns=True, playing=True, height='1080', ratio=16 / 9, zoom=110, size=None, hires=False,
-               smooth=True):
-        assets = api.ImmichClient().search_page(size=2)[0]
-        assets[0]['ratio'] = ratio
-        assets[0]['width'], assets[0]['height'] = size or (None, None)
-        window = make_viewer(assets)
-        self.window = window
-        window.playing = playing
-        controls = {}
-        with mock.patch.object(window, 'getControl', lambda i: controls.setdefault(i, Recorder())), \
-                mock.patch.object(xbmc, 'getInfoLabel', lambda s: height if s == 'System.ScreenHeight' else ''), \
-                mock.patch.object(kodi, 'setting_bool', lambda k: {'kenburns': kenburns, 'hires': hires, 'smooth_zoom': smooth}.get(k, False)), \
-                mock.patch.object(window.client, 'key_info', lambda: {'permissions': ['all']}), \
-                mock.patch.object(kodi, 'setting_int', lambda k: {'slide_time': 5, 'zoom': zoom}.get(k, 0)):
-            window.setup()
-            window.display(0)
-        main = window.layers[0][2] if window.prepared.get(0, (0, True))[1] else window.layers[0][3]
-        return window.main or main
-
-    def test_photo_decoded_at_largest_frame(self):
-        main = self.viewer()
-        names = [c[0] for c in main.calls]
-        self.assertIn(('setWidth', round(1920 * OUT)), main.calls)
-        self.assertIn(('setHeight', round(1080 * OUT)), main.calls)
-        loaded = [i for i, c in enumerate(main.calls) if c[0] == 'setImage' and c[1]]
-        self.assertTrue(loaded and names.index('setWidth') < loaded[0])
-
-    def test_zoom_only_shrinks(self):
-        main = self.viewer()
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-        cx, cy = (int(v) for v in main.last()[0]['center'].split(','))
-        self.assertIn(('setPosition', round(cx * (1 - OUT)), round(cy * (1 - OUT))), main.calls)
-
-    def test_still_photo_fills_screen(self):
-        main = self.viewer(playing=False)
-        self.assertEqual(main.zooms()[-1:], [(round(100 / OUT, 3), round(100 / OUT, 3), '960,540')])
-        self.assertIn(('setPosition', round(960 * (1 - OUT)), round(540 * (1 - OUT))), main.calls)
-
-    def test_4k_interface_outsizes_too(self):
-        main = self.viewer(height='2160')
-        self.assertIn(('setWidth', round(1920 * OUT)), main.calls)
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-
-    def test_smooth_zoom_off_decodes_at_zoom_size(self):
-        main = self.viewer(smooth=False)
-        self.assertIn(('setWidth', 2112), main.calls)
-        self.assertEqual(sorted(main.net_zoom()), [round(100 / 1.1, 2), 100.0])
-
-    def test_off_leaves_controls_alone(self):
-        main = self.viewer(kenburns=False)
-        self.assertFalse([c for c in main.calls if c[0] in ('setWidth', 'setHeight', 'setPosition')])
-        self.assertEqual(main.zooms(), [])
-
-    def test_portrait_fits_over_backdrop(self):
-        main = self.viewer(ratio=0.75)
-        back = self.window.layers[0][1]
-        self.assertIs(main, self.window.layers[0][3])
-        self.assertTrue([c for c in back.calls if c[0] == 'setImage' and c[1]])
-        self.assertIsNone(main.net_slide())
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-
-    def test_three_two_fits_over_backdrop(self):
-        main = self.viewer(ratio=1.5)
-        self.assertIs(main, self.window.layers[0][3])
-
-    def test_short_panorama_fits(self):
-        main = self.viewer(height='2160', ratio=3.92, size=(4000, 1020), hires=True)
-        self.assertIs(main, self.window.layers[0][3])
-        self.assertIsNone(main.net_slide())
-
-    def test_panorama_pans_sideways(self):
-        main = self.viewer(ratio=3.92)
-        self.assertIn(('setWidth', round(1080 * 3.92 * OUT)), main.calls)
-        (x0, y0), (_, y1) = main.net_slide()
-        self.assertEqual((abs(x0), y0, y1), (round(0.015 * 1920 * 9.6 / 2, 2), 0.0, 0.0))
-
-    def test_four_three_keeps_zooming(self):
-        main = self.viewer(ratio=4 / 3)
-        self.assertEqual(main.slides(), [])
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-
-    def test_paused_pan_photo_shows_centre(self):
-        main = self.viewer(ratio=3.92, playing=False)
-        self.assertEqual(main.slides(), [])
-        self.assertEqual(main.zooms()[-1:], [(round(100 / OUT, 3), round(100 / OUT, 3), '960,540')])
-
-    def test_pause_eases_back_to_rest(self):
-        for ratio in (16 / 9, 3.92):                        # zoom, then pan
-            main = self.viewer(ratio=ratio)
-            kb = self.window.kb
-            now = time.time()
-            kb['t0'] = now - kb['time'] / 2000.0            # half way through
-            mid = self.window.state(viewer.ease(0.5, 'skew'))
-            with mock.patch.object(viewer.time, 'time', return_value=now):
-                self.window.settle()
-            legs = main.last()
-            self.assertEqual({(f['tween'], f['easing'], f['time']) for f in legs}, {('sine', 'out', '1500')})
-            zoom = next(f for f in legs if f['effect'] == 'zoom')
-            self.assertEqual((float(zoom['start']), float(zoom['end'])), (mid[0], round(100 / OUT, 3)))
-            slide = [f['end'] for f in legs if f['effect'] == 'slide']
-            self.assertEqual(slide, ['0,0'] if ratio > 3 else [])
-            self.assertIsNone(self.window.kb)
-
-    def test_resume_starts_gently_from_rest(self):
-        for ratio in (16 / 9, 3.92):
-            main = self.viewer(ratio=ratio)
-            self.window.settle()
-            self.window.stay = 3
-            self.window.thaw()
-            legs = [f for f in main.last() if f['effect'] in ('zoom', 'slide')]
-            self.assertEqual({(f['tween'], f['easing']) for f in legs}, {('sine', 'inout')})
-            self.assertFalse([f for f in legs if 'delay' in f])
-            self.assertEqual(main.net_zoom()[0], net(100))
-            if ratio > 3:
-                self.assertEqual(main.net_slide()[0], (0.0, 0.0))
-            else:
-                self.assertEqual(int(legs[0]['time']), int((3000 + self.window.fade) * 1.1))
-
-    def still(self, **kw):
-        self.viewer(playing=False, **kw)
-        window = self.window
-        with mock.patch.object(window.monitor, 'waitForAbort', lambda s: False):
-            window.sharpen()
-        return window
-
-    def test_paused_photo_gets_a_sharp_still(self):
-        window = self.still()
-        cover = window.stills[1]
-        self.assertIs(window.still['ctrl'], cover)
-        self.assertEqual([c for c in cover.calls if c[0] in ('setPosition', 'setWidth', 'setHeight')],
-                         [('setPosition', 0, 0), ('setWidth', 1920), ('setHeight', 1080)])
-        self.assertTrue([c for c in cover.calls if c[0] == 'setImage' and c[1]])
-        self.assertIsNotNone(window.preload_at)             # the next photo still loads behind
-
-    def test_paused_panorama_still_spans(self):
-        window = self.still(ratio=3.92)
-        fit = window.stills[2]
-        self.assertIs(window.still['ctrl'], fit)
-        self.assertIn(('setWidth', round(1080 * 3.92)), fit.calls)
-
-    def test_resume_gives_a_whole_slide(self):
-        self.viewer()
-        window = self.window
-        window.next_at = time.time() + 0.5                  # nearly over when paused
-        window.handle(12)
-        window.handle(12)
-        self.assertAlmostEqual(window.next_at - time.time(), window.stay, delta=0.1)
-        window.handle(12)
-        window.still = {'ctrl': window.stills[1], 'name': '', 'since': 0, 'arrived': None, 'shown': True}
-        window.handle(12)                                   # waits for the still to fade first
-        self.assertAlmostEqual(window.next_at - time.time(), window.stay + viewer.SWAP, delta=0.1)
-
-    def test_paused_slide_schedules_the_still(self):
-        self.viewer(playing=False)
-        self.assertEqual(self.window.still_at, self.window.preload_at)
-        self.viewer(playing=False, smooth=False)
-        self.assertIsNotNone(self.window.still_at)          # still outsized by the zoom
-        self.viewer(playing=False, kenburns=False)
-        self.assertIsNone(self.window.still_at)
-
-    def test_still_fades_over_the_moving_photo(self):
-        window = self.still()
-        window.show_still()
-        (fade,) = window.stills[0].last()
-        self.assertEqual((fade['start'], fade['end'], fade['time']), ('0', '100', '600'))
-        layers = [len(layer[0].calls) for layer in window.layers]
-        moves = len(window.main.calls)
-        window.stay = 3
-        window.thaw()
-        legs = [f for f in window.main.last() if f['effect'] == 'zoom']
-        self.assertEqual({(f['delay'], f['center']) for f in legs}, {('600', '960,540')})   # after the still, in place
-        self.assertFalse([c for c in window.main.calls[moves:] if c[0] == 'setPosition'])
-        (fade,) = window.stills[0].last()
-        self.assertEqual((fade['start'], fade['end'], fade['time']), ('100', '0', '600'))
-        self.assertEqual([len(layer[0].calls) for layer in window.layers], layers)   # photo layers untouched
-        self.assertIsNone(window.still)
-        self.assertIs(window.unstill[0], window.stills[1])  # texture let go once faded
-        self.assertEqual(window.main.net_zoom()[0], net(100))
-
-    def test_next_photo_fades_the_still_with_it(self):
-        window = self.still()
-        window.show_still()
-        with mock.patch.object(window.monitor, 'waitForAbort', lambda s: False):
-            window.display(1, 500)
-        (fade,) = window.stills[0].last()
-        self.assertEqual((fade['start'], fade['end'], fade['time']), ('100', '0', '500'))
-
-    def test_motion_rises_fast_and_settles_slowly(self):
-        for ratio in (16 / 9, 3.92):                        # zoom, then pan
-            main = self.viewer(ratio=ratio)
-            legs = [f for f in main.last() if f['effect'] == 'zoom']
-            ms = self.window.kb['time']
-            self.assertEqual([(f.get('tween'), f.get('easing')) for f in legs], [('sine', 'in'), ('sine', 'out')])
-            self.assertEqual((int(legs[0]['time']), int(legs[1]['delay']), int(legs[1]['time'])),
-                             (round(ms * 0.3), round(ms * 0.3), ms - round(ms * 0.3)))
-            z0, z1 = float(legs[0]['start']), float(legs[0]['end']) * float(legs[1]['end']) / 100
-            self.assertAlmostEqual((float(legs[0]['end']) - z0) / (z1 - z0), 0.3, delta=0.01)
-
-    def test_zoom_setting_capped(self):
-        self.viewer(zoom=125)
-        self.assertEqual(self.window.zoom, 110)
-
-    def test_screen_sized_photo_zooms(self):
-        main = self.viewer(height='2160', size=(3840, 2160), hires=True)    # one to one on a 4K screen
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-        main = self.viewer(height='2160', size=(4000, 2250), hires=True)
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-
-    def test_panorama_zooms_as_it_pans(self):
-        main = self.viewer(height='2160', ratio=3.92, size=(12672, 2200), hires=True)
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-        self.assertTrue(main.net_slide())
-
-    def test_enlarged_preview_still_zooms(self):
-        main = self.viewer(height='2160', ratio=4 / 3, size=(4080, 3060))
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])   # a 1440 preview is already past one to one
-        main = self.viewer(height='2160', ratio=0.75, size=(3060, 4080))    # a rotated phone portrait
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-
-    def test_unknown_size_uses_setting(self):
-        main = self.viewer(height='2160')
-        self.assertEqual(sorted(main.net_zoom()), [net(100), net(110)])
-
-    def test_delay_follows_skin_speed(self):
-        with mock.patch.object(viewer, 'skin_slowdown', lambda: 0.5):
-            spec = viewer.anim('zoom', start=100, end=110, time=1000, delay=300)[1]
-        f = dict(p.split('=', 1) for p in spec.split() if '=' in p)
-        self.assertEqual((f['time'], f['delay']), ('2000', '600'))
 
 
 class Tiles(NoProxy):
@@ -1040,7 +580,6 @@ class Tiles(NoProxy):
             def abortRequested(self): return False
         with mock.patch.object(proxy, 'start', lambda: object()), mock.patch.object(proxy, 'stop', lambda s: order.append('stop')), \
                 mock.patch.object(proxy, 'forget_keyed_textures', lambda: None), \
-                mock.patch.object(proxy, 'forget_cached_photos', lambda: None), \
                 mock.patch.object(service, 'Monitor', Monitor), mock.patch.object(tiles, 'due', lambda: True), \
                 mock.patch.object(tiles, 'refresh', lambda client, monitor: seen.append(client.timeout) or 1):
             service.run()
@@ -1152,6 +691,13 @@ def close(a, b):
     return max(abs(x - y) for x, y in zip(a, b)) <= 3
 
 
+def slides(**source):
+    """(path, label) of what Kodi's slideshow gets for a source."""
+    del xbmcplugin.ITEMS[:]
+    plugin.dispatch('slides', source)
+    return [(url, li.label) for url, li, _ in xbmcplugin.ITEMS]
+
+
 class PhotoOrder(NoProxy):
     """Photos run oldest first unless the setting says newest first; search stays best match first."""
 
@@ -1193,10 +739,9 @@ class PhotoOrder(NoProxy):
         for action, params in (('bucket', {'bucket': self.month}), ('album', {'album_id': 'album-1'})):
             del xbmcplugin.ITEMS[:]
             getattr(plugin, action)(self.client, params)
-            listed = [dict(parse_qsl(li.ctx[0][1].split('?')[1].rstrip(')')))['start'] for _, li, _ in xbmcplugin.ITEMS
-                      if li.ctx and 'start=' in li.ctx[0][1]]
-            played = [a['id'] for a in plugin.source_assets(self.client, dict(params, source=action))]
-            self.assertEqual(listed, played, action)
+            listed = [url for url, li, _ in xbmcplugin.ITEMS if li.mime]
+            with mock.patch.object(xbmc, 'getCondVisibility', lambda c: True):          # with videos
+                self.assertEqual(listed, [url for url, _ in slides(source=action, **params)], action)
 
     def test_memories_newest_year_first(self):
         years = [y for y, _ in plugin.today_memories(self.client)]
@@ -1204,10 +749,10 @@ class PhotoOrder(NoProxy):
 
 
 class KodiViewer(NoProxy):
-    def listed(self, viewer='false', hires='true', perms=('all',)):
+    def listed(self, hires='true', perms=('all',)):
         client = api.ImmichClient()
         del xbmcplugin.ITEMS[:]
-        with mock.patch.dict(xbmcaddon.SETTINGS, {'viewer': viewer, 'hires': hires}), \
+        with mock.patch.dict(xbmcaddon.SETTINGS, {'hires': hires}), \
                 mock.patch.object(client, 'key_info', lambda: {'permissions': list(perms)}):
             plugin.album(client, {'album_id': 'album-1'})
         return [url for url, li, _ in xbmcplugin.ITEMS if '/thumbnail' in url]
@@ -1224,8 +769,49 @@ class KodiViewer(NoProxy):
     def test_needs_the_download_permission(self):
         self.assertTrue(all('size=preview' in url for url in self.listed(perms=['asset.read'])))
 
-    def test_own_viewer_opens_through_the_addon(self):
-        self.assertEqual(self.listed(viewer='true'), [])
+
+class Slideshow(NoProxy):
+    def setUp(self):
+        super().setUp()
+        shows = mock.patch.object(xbmc, 'getCondVisibility', lambda c: c == 'System.GetBool(pictures.showvideos)')
+        shows.start()
+        self.addCleanup(shows.stop)
+        xbmc.BUILTINS.clear()
+
+    def play(self, **params):
+        plugin.dispatch('play', dict(params, action='play'))
+        return xbmc.BUILTINS.pop()
+
+    def test_opens_kodis_slideshow(self):
+        show = 'SlideShow(plugin://plugin.image.immich/?source=album&album_id=album-1&action=slides'
+        self.assertEqual(self.play(source='album', album_id='album-1'), show + ')')       # Kodi's own shuffle setting
+        self.assertEqual([do for _, do in plugin.slideshow_menu(source='album', album_id='album-1')],
+                         [show + ',notrandom)', show + ',random)'])
+        self.assertEqual(self.play(source='random'), 'SlideShow(plugin://plugin.image.immich/?source=random&action=slides,random)')
+
+    def test_every_source_survives_the_builtin(self):
+        for source in PhotoOrder.SOURCES + [{'source': 'search', 'query': 'cats, "dogs" & (birds)', 'upto': 1}]:
+            path = self.play(**source)[len('SlideShow('):-1]
+            self.assertNotRegex(path, r'[,"()\s]')
+            self.assertEqual(dict(parse_qsl(path.partition('?')[2])),
+                             {k: str(v) for k, v in dict(source, action='slides').items()})
+
+    def test_labels_keep_the_order(self):
+        labels = [label for _, label in slides(source='favourites')]
+        self.assertGreater(len(labels), 1)
+        self.assertEqual(labels, sorted(set(labels)))
+
+    def test_videos_follow_kodis_setting(self):
+        videos = [url for url, _ in slides(source='album', album_id='album-1') if 'action=video' in url]
+        self.assertTrue(videos)
+        with mock.patch.object(xbmc, 'getCondVisibility', lambda c: False):
+            self.assertFalse([url for url, _ in slides(source='album', album_id='album-1') if 'action=video' in url])
+
+    def test_says_when_there_is_nothing(self):
+        del xbmcgui.LOG[:]
+        with mock.patch.object(plugin, 'source_assets', return_value=[]):
+            self.assertEqual(slides(source='favourites'), [])
+        self.assertEqual(len(xbmcgui.LOG), 1)
 
 
 @unittest.skipUnless(PIL, 'needs PIL')
@@ -1274,315 +860,6 @@ class Backdrop(unittest.TestCase):
             self.assertIs(backdrop.compose(data), data)
 
 
-class Loading(NoProxy):
-    def setUp(self):
-        super().setUp()
-        xbmcgui.Window(10000).clearProperty(proxy.FAILED)
-
-    def viewer(self):
-        window = make_viewer(api.ImmichClient().search_page(size=5)[0])
-        window.getControl = lambda i: Recorder()
-        with mock.patch.object(kodi, 'setting_bool', lambda k: k == 'hires'), \
-                mock.patch.object(window.client, 'key_info', lambda: {'permissions': ['all']}):
-            window.setup()
-        return window
-
-    def announce(self, token, at):
-        xbmcgui.Window(10000).setProperty(proxy.DONE, f'{token}@{at}')
-
-    def test_next_photo_waited_for(self):
-        window = self.viewer()
-        self.announce('', 0)
-        window.prepare(1, 1)
-        token = f"{window.assets[1]['id']}:fullsize"
-        now = time.time()
-        self.assertFalse(window.ready(1, now))
-        self.announce(token, now)
-        self.assertTrue(window.ready(1, now))
-
-    def test_old_announcement_ignored(self):
-        window = self.viewer()
-        token = f"{window.assets[1]['id']}:fullsize"
-        self.announce(token, time.time() - 60)
-        window.prepare(1, 1)
-        self.assertFalse(window.ready(1, time.time()))
-
-    def test_gives_up_waiting(self):
-        window = self.viewer()
-        self.announce('', 0)
-        window.prepare(1, 1)
-        self.assertTrue(window.ready(1, time.time() + viewer.LOAD_WAIT + 1))
-
-    def test_slideshow_holds_until_loaded(self):
-        window = self.viewer()
-        self.announce('', 0)
-        shown = []
-        window.display = lambda index, fade=None: (shown.append(index), setattr(window, 'shown', 0),
-                                                   setattr(window, 'next_at', 1), setattr(window, 'preload_at', None))
-        ticks = []
-
-        class Ticking(xbmc.Monitor):
-            def waitForAbort(self, t=0):
-                ticks.append(t)
-                if len(ticks) == 5:
-                    window.actions.append(10)       # close
-                return False
-
-        window.monitor = Ticking()
-        window.prepared[1] = (1, True)
-        window.waiting[1] = (f"{window.assets[1]['id']}:fullsize", time.time())
-        with mock.patch.object(window, 'setup', lambda: None), mock.patch.object(window, 'prepare', lambda *a: None):
-            window.run()
-        self.assertEqual(shown, [0])                # the first photo only: the next never arrived
-
-    def fail(self, name, why):
-        xbmcgui.Window(10000).setProperty(proxy.FAILED, f'{name}@{time.time()}:{why}')
-
-    def failing(self, window, index, why, now=None):
-        window.prepare(index, 1)
-        self.fail(window.waiting[1][0], why)
-        window.check_failed(now or time.time())
-
-    def test_tried_again_while_immich_is_away(self):
-        window = self.viewer()
-        self.announce('', 0)
-        window.shown = 0
-        now = time.time()
-        self.failing(window, 1, 'away', now)
-        self.assertEqual((window.resume, window.preload_at, window.prepared, window.tries),
-                         (1, now + viewer.RETRY, {}, {}))
-        self.assertEqual(window.upcoming(), 1)
-
-    def test_left_behind_by_why_it_failed(self):
-        for why, tries in viewer.TRIES.items():
-            with self.subTest(why=why):
-                window = self.viewer()
-                window.shown = 0
-                for k in range(tries):
-                    self.assertNotEqual(window.resume, 2)
-                    self.failing(window, 1, why)
-                self.assertEqual(window.resume, 2)
-
-    def test_leaving_many_behind_is_paced(self):
-        window = self.viewer()
-        window.shown = 0
-        now = time.time()
-        self.failing(window, 1, 'gone', now)
-        self.assertEqual((window.resume, window.preload_at), (2, now))
-        self.failing(window, 2, 'gone', now)
-        self.assertEqual((window.resume, window.preload_at), (3, now + viewer.RETRY))
-
-    def test_kept_photos_take_turns(self):
-        window = self.viewer()
-        ids = [a['id'] for a in window.assets]
-        xbmcgui.Window(10000).setProperty(proxy.DONE, ' '.join(f'{ids[k]}:fullsize@{k}' for k in range(4)) +
-                                          f' {ids[4]}:thumbnail@9')
-        window.index = 3
-        shown = []
-        window.display = lambda index, fade=None: shown.append(index)
-        window.show_kept()
-        self.assertEqual(shown, [0])                # the one shown longest ago, not the one on screen
-        self.announce('', 0)
-        window.show_kept()
-        self.assertEqual(shown, [0])                # nothing kept: the photo on screen stays
-        self.assertGreater(window.next_at, time.time())
-
-    def test_says_so_once_immich_is_away_a_minute(self):
-        window = self.viewer()
-        window.shown = 0
-        del xbmcgui.LOG[:]
-        now = time.time()
-        for t in (0, viewer.AWAY_NOTICE - 1, viewer.AWAY_NOTICE, viewer.AWAY_NOTICE + viewer.RETRY):
-            self.failing(window, 1, 'away', now + t)
-        self.assertEqual([e for e in xbmcgui.LOG if e[0] == 'notify'], [('notify', kodi.L(30703))])
-
-    def test_slideshow_steps_back_while_the_next_fails(self):
-        window = self.viewer()
-        self.announce('', 0)
-        shown = []
-        window.display = lambda index, fade=None: (shown.append(index), setattr(window, 'shown', 0),
-                                                   setattr(window, 'next_at', 1), setattr(window, 'preload_at', None))
-        window.show_kept = lambda: (shown.append('kept'), setattr(window, 'next_at', None))
-        ticks = []
-
-        class Ticking(xbmc.Monitor):
-            def waitForAbort(self, t=0):
-                ticks.append(t)
-                if len(ticks) == 5:
-                    window.actions.append(10)       # close
-                return False
-
-        window.monitor = Ticking()
-        name = f"{window.assets[1]['id']}:fullsize"
-        window.prepared[1] = (1, True)
-        window.waiting[1] = (name, time.time())
-        self.fail(name, 'away')
-        with mock.patch.object(window, 'setup', lambda: None), mock.patch.object(window, 'prepare', lambda *a: None):
-            window.run()
-        self.assertEqual((shown, window.resume), ([0, 'kept'], 1))
-
-    def test_details_fetched_ahead(self):
-        window = self.viewer()
-        for a in window.assets:
-            a['mime'] = None                        # as memories and timeline months come
-        window.display(0)
-        if window.ahead:
-            window.ahead.join(10)
-        self.assertEqual({a['id'] for a in window.assets[1:4]} - set(window.raws), set())
-
-    def test_only_avif_originals_fall_back(self):
-        window = self.viewer()
-        jpeg = dict(window.assets[1], image=True, mime='image/jpeg')     # rotated ones too: Kodi turns them upright
-        avif = dict(window.assets[2], image=True, mime='image/avif')
-        self.assertEqual((window.photo_size(jpeg), window.photo_size(avif)), ('fullsize', 'preview'))
-
-
-class MovingPhotos(NoProxy):
-    """A photo stepped to by hand plays its Immich clip once; a running slideshow shows stills."""
-    def viewer(self, playing=False, motion=True):
-        assets = api.ImmichClient().search_page(size=2)[0]
-        for a in assets:
-            a['image'] = True
-        assets[0]['live'] = 'clip-0'
-        window = make_viewer(assets)
-        window.playing = playing
-        window.getControl = lambda i: Recorder()
-        with mock.patch.object(kodi, 'setting_bool', lambda k: motion and k == 'motion'):
-            window.setup()
-            window.display(0)
-        return window
-
-    def test_stepped_to_photo_plays_its_clip(self):
-        window = self.viewer()
-        self.assertEqual((window.video['id'], window.video['at']), ('clip-0', window.preload_at))
-        window.display(1)
-        self.assertIsNone(window.video)                     # a still photo stays still
-
-    def test_slideshow_shows_stills(self):
-        self.assertIsNone(self.viewer(playing=True).video)
-
-    def test_clips_off_shows_stills(self):
-        self.assertIsNone(self.viewer(motion=False).video)
-
-    def test_clips_are_off_by_default(self):
-        self.assertEqual(xbmcaddon.SETTINGS['motion'], 'false')
-
-    def test_clip_plays_slowed_through_the_proxy(self):
-        window = self.viewer()
-        played = []
-        window.player.play = lambda url, li: played.append(url)
-        window.play_video()
-        self.assertEqual(played, [items.video_path('clip-0', 'clip')])
-
-    def test_clip_shows_once_a_frame_is_up_then_leaves_the_photo(self):
-        window = self.viewer()
-        shown = []
-        window.display = lambda *a, **k: shown.append(a)
-        window.play_video()
-        window.player = Clip(0.0, 3.0)                      # opened, no frame yet
-        window.poll_video()
-        self.assertEqual((window.getProperty('immich.video'), window.video_window.calls[-1][0]), ('', 'setHeight'))
-        window.player = Clip(0.04, 3.0)
-        window.poll_video()
-        self.assertEqual(window.getProperty('immich.video'), 'true')
-        (fade,) = window.video_window.last()
-        self.assertEqual((fade['effect'], fade['start'], fade['end']), ('fade', '0', '100'))
-        window.player = xbmc.Player()                       # the clip has ended
-        window.poll_video()
-        self.assertEqual((window.video, shown, window.getProperty('immich.status')), (None, [], kodi.L(30700)))
-
-    def test_clip_fades_back_to_the_photo_before_it_ends(self):
-        window = self.viewer()
-        window.play_video()
-        window.player = Clip(0.5, 3.0)
-        window.poll_video()
-        window.player = Clip(2.7, 3.0)
-        window.poll_video()
-        (fade,) = window.video_window.last()
-        self.assertEqual((fade['start'], fade['end']), ('100', '0'))
-
-    def test_clip_sits_over_its_photo(self):
-        window = self.viewer()
-        window.assets[0]['ratio'] = 0.75                    # a portrait photo, fitted on its backdrop
-        window.main = window.layers[window.shown][3]
-        window.play_video()
-        self.assertEqual(window.video_window.calls[-3:], [('setPosition', 555, 0), ('setWidth', 810), ('setHeight', 1080)])
-
-    def test_play_stops_the_clip_and_resumes(self):
-        window = self.viewer()
-        window.video['at'] = None                           # started
-        window.player = Video()
-        xbmc.BUILTINS.clear()
-        window.handle(12)
-        self.assertEqual((window.video, window.playing, xbmc.BUILTINS), (None, True, [viewer.STOP]))
-
-
-class TextureCache(NoProxy):
-    """Photos load with setImage(url, False), so Kodi keeps no cached copy to drop."""
-    def fake(self, textures):
-        calls = []
-
-        def jsonrpc(method, **params):
-            calls.append((method, params))
-            if method == 'Textures.GetTextures':
-                want = params['filter']
-                return {'textures': [t for t in textures if want['operator'] == 'is' and t['url'] == want['value']
-                                     or want['operator'] == 'contains' and want['value'] in t['url']]}
-            return 'OK'
-        return calls, jsonrpc
-
-    def test_photo_skips_the_cache(self):
-        window = make_viewer(api.ImmichClient().search_page(size=2)[0])
-        log = []
-
-        class Logged(Recorder):
-            def __getattr__(self, name):
-                return lambda *a, **k: log.append((name,) + a)
-
-        window.getControl = lambda i: Logged()
-        with mock.patch.object(kodi, 'setting_bool', lambda k: False):
-            window.setup()
-        url = window.client.thumb_url(window.assets[0]['id'], 'preview')
-        calls, jsonrpc = self.fake([{'textureid': 7, 'url': url}])
-        with mock.patch.object(kodi, 'jsonrpc', side_effect=jsonrpc):
-            window.prepare(0, 0)
-        self.assertIn(('setImage', url, False), log)
-        self.assertEqual(calls, [])
-
-    def test_service_start_drops_cached_originals(self):
-        base = 'http://127.0.0.1:52283/api/assets/{}/thumbnail?size={}'
-        textures = [{'textureid': 1, 'url': base.format('a', 'fullsize')},
-                    {'textureid': 2, 'url': base.format('b', 'preview')},
-                    {'textureid': 3, 'url': base.format('c', 'thumbnail')},
-                    {'textureid': 4, 'url': 'http://elsewhere/api/assets/d/thumbnail?size=fullsize'}]
-        calls, jsonrpc = self.fake(textures)
-        with mock.patch.object(kodi, 'jsonrpc', side_effect=jsonrpc), \
-                mock.patch.object(proxy, 'address', lambda: 'http://127.0.0.1:52283'):
-            proxy.forget_cached_photos()
-        self.assertEqual([p['textureid'] for m, p in calls if m == 'Textures.RemoveTexture'], [1])
-
-
-class Skin(unittest.TestCase):
-    def test_photos_keep_subpixel_positions(self):
-        import xml.etree.ElementTree as ET
-        root = ET.parse(os.path.join(ROOT, 'resources', 'skins', 'default', '1080i', 'script-immich-viewer.xml'))
-        photos = {c.get('id'): c.find('texture') for c in root.iter('control') if c.get('id') in ('102', '103', '202', '203')}
-        self.assertEqual({i: t is not None and t.get('subpixel') for i, t in photos.items()},
-                         {'102': 'true', '103': 'true', '202': 'true', '203': 'true'})
-
-    def test_photo_edges_feathered(self):
-        import xml.etree.ElementTree as ET
-        skin = os.path.join(ROOT, 'resources', 'skins', 'default')
-        root = ET.parse(os.path.join(skin, '1080i', 'script-immich-viewer.xml'))
-        masks = {c.get('id'): c.find('texture').get('diffuse') for c in root.iter('control')
-                 if c.get('id') in ('102', '103', '202', '203') and c.find('texture') is not None}
-        self.assertEqual(masks, dict.fromkeys(('102', '103', '202', '203'), 'edge.png'))
-        alpha = png_alpha(os.path.join(skin, 'media', 'edge.png'))
-        n = len(alpha)
-        self.assertEqual([alpha[y][x] for x, y in ((0, 0), (n // 2, 0), (n - 1, n // 2), (1, 1), (n // 2, n // 2))],
-                         [0, 0, 0, 255, 255])
-
-
 class Screensaver(NoProxy):
     def test_addon_declares_screensaver(self):
         import xml.etree.ElementTree as ET
@@ -1590,19 +867,21 @@ class Screensaver(NoProxy):
         self.assertEqual(points.get('xbmc.ui.screensaver'), 'screensaver.py')
         self.assertTrue(os.path.exists(os.path.join(ROOT, 'screensaver.py')))
 
-    def run_screensaver(self, source, found, query='', albums='', ordered=True, start=0, refills=0):
-        from resources.lib import screensaver
-        shown, self.asked = [], []
+    def test_screensaver_leaves_what_is_open(self):
+        for on, starts in (('', 1), ('Player.HasVideo', 0), ('Window.IsActive(slideshow)', 0)):
+            with self.subTest(on=on), mock.patch.object(xbmc, 'executebuiltin') as run, \
+                    mock.patch.object(xbmc, 'getCondVisibility', lambda c, on=on: on in c.split(' | ')):
+                runpy.run_path(os.path.join(ROOT, 'screensaver.py'), run_name='__main__')
+                self.assertEqual(run.call_count, starts)
 
-        def play(client, assets, **kw):             # and the batches the viewer asks for as it runs low
-            shown.append((assets, kw))
-            shown.extend((kw['more'](), kw) for _ in range(refills))
+    def pick(self, source, found, query='', albums='', ordered=True, start=0):
+        self.asked = []
 
         def source_assets(client, params):
             self.asked.append(params)
             if params['source'] == 'album' and params['album_id'] == 'gone':
                 raise api.ApiError('album not found')
-            return found.get(params.get('album_id') or params['source'], [])
+            return [{'id': i, 'image': i[0] != 'v'} for i in found.get(params.get('album_id') or params['source'], '').split()]
         with mock.patch.object(kodi, 'setting_int', lambda k: source if k == 'screensaver_source' else 0), \
                 mock.patch.object(kodi, 'setting', lambda k, setting=kodi.setting: {'screensaver_query': query,
                                                                                     'screensaver_albums': albums}.get(k) or setting(k)), \
@@ -1610,83 +889,58 @@ class Screensaver(NoProxy):
                                   not ordered if k == 'screensaver_shuffle' else setting(k)), \
                 mock.patch.object(plugin, 'source_assets', source_assets), \
                 mock.patch.object(screensaver.random, 'shuffle', list.reverse), \
-                mock.patch.object(screensaver.random, 'randrange', lambda n: start % n), \
-                mock.patch.object(viewer, 'play', play):
-            screensaver.run()
-        return shown
+                mock.patch.object(screensaver.random, 'randrange', lambda n: start % n):
+            return ' '.join(a['id'] for a in screensaver.pick(api.ImmichClient()))
 
-    def test_shows_photos_only_as_a_screensaver(self):
-        found = {'memories': [{'id': 'p', 'image': True}, {'id': 'v', 'image': False}]}
-        shown = self.run_screensaver(0, found)
-        (assets, kw), = shown
-        self.assertEqual(([a['id'] for a in assets], kw.get('screensaver')), (['p'], True))
+    def test_photos_only(self):
+        self.assertEqual(self.pick(0, {'memories': 'p v'}), 'p')
 
     def test_falls_back_to_random(self):
-        shown = self.run_screensaver(0, {'random': [{'id': 'r', 'image': True}]})
-        (assets, kw), = shown
-        self.assertEqual([a['id'] for a in assets], ['r'])
-        self.assertIsNotNone(kw.get('more'))
+        self.assertEqual(self.pick(0, {'random': 'r'}), 'r')
 
     def test_smart_search(self):
-        shown = self.run_screensaver(3, {'search': [{'id': 's', 'image': True}]}, query='beach at sunset')
-        (assets, kw), = shown
-        self.assertEqual(([a['id'] for a in assets], self.asked[0].get('query')), (['s'], 'beach at sunset'))
-        self.assertIsNone(kw.get('more'))
-
-    def test_blank_search_falls_back_to_random(self):
-        shown = self.run_screensaver(3, {'search': [{'id': 's', 'image': True}], 'random': [{'id': 'r', 'image': True}]})
-        (assets, _), = shown
-        self.assertEqual([a['id'] for a in assets], ['r'])
+        self.assertEqual(self.pick(3, {'search': 's'}, query='beach at sunset'), 's')
+        self.assertEqual(self.asked[0].get('query'), 'beach at sunset')
+        self.assertEqual(self.pick(3, {'search': 's', 'random': 'r'}), 'r')       # blank
 
     def test_albums(self):
-        found = {'a1': [{'id': 'x', 'image': True}, {'id': 'y', 'image': True}], 'a2': [{'id': 'y', 'image': True}]}
-        shown = self.run_screensaver(4, found, albums='a1,gone,a2')
-        (assets, kw), = shown
-        self.assertEqual(sorted(a['id'] for a in assets), ['x', 'y'])
-        self.assertIsNone(kw.get('more'))
+        self.assertEqual(self.pick(4, {'a1': 'x y', 'a2': 'y'}, albums='a1,gone,a2'), 'x y')
+        self.assertEqual(self.pick(4, {'random': 'r'}), 'r')                      # none chosen
 
     def test_albums_in_order(self):
-        found = {'album-1': [{'id': 'h1', 'image': True}, {'id': 'h2', 'image': True}],
-                 'album-2': [{'id': 'g1', 'image': True}, {'id': 'g2', 'image': True}]}
-        (assets, _), = self.run_screensaver(4, found, albums='album-1,album-2')
-        self.assertEqual([a['id'] for a in assets], ['g1', 'g2', 'h1', 'h2'])     # Garden is the older album
+        found = {'album-1': 'h1 h2', 'album-2': 'g1 g2'}
+        self.assertEqual(self.pick(4, found, albums='album-1,album-2'), 'g1 g2 h1 h2')          # Garden is the older album
+        self.assertEqual(self.pick(4, found, albums='album-1,album-2', start=1), 'h1 h2 g1 g2')   # from a random one, then round
+        self.assertEqual(self.pick(4, found, albums='album-1,album-2', ordered=False), 'g2 g1 h2 h1')     # shuffled (reversed here)
         with mock.patch.object(plugin, 'newest_first', return_value=True):
-            (assets, _), = self.run_screensaver(4, found, albums='album-1,album-2')
-        self.assertEqual([a['id'] for a in assets], ['h1', 'h2', 'g1', 'g2'])
-        (assets, _), = self.run_screensaver(4, found, albums='album-1,album-2', ordered=False)
-        self.assertEqual([a['id'] for a in assets], ['g2', 'g1', 'h2', 'h1'])     # shuffled (reversed here)
+            self.assertEqual(self.pick(4, found, albums='album-1,album-2'), 'h1 h2 g1 g2')
+        self.assertEqual(self.pick(2, {'favourites': 'a b'}), 'b a')               # in order is for albums only
 
-    def test_albums_in_order_start_from_a_random_one(self):
-        found = {'album-1': [{'id': 'h1', 'image': True}, {'id': 'h2', 'image': True}],
-                 'album-2': [{'id': 'g1', 'image': True}, {'id': 'g2', 'image': True}]}
-        (assets, _), = self.run_screensaver(4, found, albums='album-1,album-2', start=1)
-        self.assertEqual([a['id'] for a in assets], ['h1', 'h2', 'g1', 'g2'])     # the newer album, then round
+    def test_random_albums(self):
+        self.assertEqual(self.pick(5, {'album-1': 'h1 h2', 'album-2': 'g1 v'}), 'g1 h1 h2')
+        self.assertEqual(self.pick(5, {'album-1': 'h1 h2', 'album-2': 'g1'}, ordered=False), 'g1 h2 h1')   # each mixed
+        with mock.patch.object(screensaver, 'ENOUGH', 1):
+            self.assertEqual(self.pick(5, {'album-1': 'h1 h2', 'album-2': 'g1'}), 'g1')
+        self.assertEqual(self.pick(5, {'album-2': 'v', 'random': 'r'}), 'r')
 
-    def test_in_order_is_for_albums_only(self):
-        found = {'favourites': [{'id': 'a', 'image': True}, {'id': 'b', 'image': True}]}
-        (assets, _), = self.run_screensaver(2, found)
-        self.assertEqual([a['id'] for a in assets], ['b', 'a'])
+    def test_nothing_opens_once_awake(self):
+        for on in (True, False):
+            del xbmcplugin.ITEMS[:]
+            with mock.patch.object(xbmc, 'getCondVisibility', lambda c, on=on: on and c == 'System.ScreenSaverActive'), \
+                    mock.patch.object(plugin, 'HANDLE', 1):
+                plugin.dispatch('screensaver', {})
+            self.assertEqual((bool(xbmcplugin.ITEMS), xbmcplugin.META['end']), (on, on))
 
-    def test_no_albums_falls_back_to_random(self):
-        shown = self.run_screensaver(4, {'random': [{'id': 'r', 'image': True}]})
-        (assets, _), = shown
-        self.assertEqual([a['id'] for a in assets], ['r'])
-
-    def test_random_album(self):
-        found = {'album-1': [{'id': 'h', 'image': True}], 'album-2': [{'id': 'v', 'image': False}]}
-        for _ in range(4):
-            shown = self.run_screensaver(5, found)
-            (assets, _), = shown
-            self.assertEqual([a['id'] for a in assets], ['h'])     # skips videos-only and empty albums
-
-    def test_random_album_moves_on_to_another(self):
-        found = {'album-1': [{'id': 'h1', 'image': True}, {'id': 'h2', 'image': True}],
-                 'album-2': [{'id': 'g1', 'image': True}]}
-        shown = self.run_screensaver(5, found, refills=3)
-        self.assertEqual([[a['id'] for a in assets] for assets, _ in shown], [['g1'], ['h1', 'h2'], ['g1'], ['h1', 'h2']])
-        found['album-2'] = [{'id': 'v', 'image': False}]                      # no other album with photos
-        shown = self.run_screensaver(5, found, refills=1)
-        self.assertEqual([[a['id'] for a in assets] for assets, _ in shown], [['h1', 'h2'], []])
+    def test_shows_no_message(self):
+        del xbmcgui.LOG[:]
+        with mock.patch.object(screensaver, 'pick', side_effect=api.ApiError('no route')):
+            plugin.dispatch('screensaver', {})
+        with mock.patch.object(screensaver, 'pick', return_value=[]):
+            plugin.dispatch('screensaver', {})
+        with mock.patch.object(signin, 'is_signed_in', return_value=False), \
+                mock.patch.object(api.ImmichClient, 'request', side_effect=api.ApiError('no address')):
+            plugin.dispatch('screensaver', {})
+        self.assertEqual(xbmcgui.LOG, [])
 
     def test_choose_albums(self):
         xbmcgui.ANSWERS['multiselect'][:] = [[0, 1]]
@@ -1698,123 +952,6 @@ class Screensaver(NoProxy):
                              ('album-2,album-1', 'Garden, Holidays'))
             plugin.screensaver_albums(api.ImmichClient())   # cancelled
             self.assertEqual(kodi.setting('screensaver_albums'), 'album-2,album-1')
-
-    def test_viewer_as_screensaver(self):
-        window = make_viewer([])
-        window.screensaver = True
-        window.getControl = lambda i: Recorder()
-        with mock.patch.object(kodi, 'setting_bool', lambda k: False):
-            window.setup()
-        self.assertTrue(window.kenburns)                    # always on in the screensaver
-        window.handle(2)                                    # any key wakes it
-        self.assertTrue(window.closed)
-        window.closed = False
-        window.monitor.onScreensaverDeactivated()
-        self.assertTrue(window.closed)
-
-    def test_screensaver_text_wanders(self):
-        assets = api.ImmichClient().search_page(size=3)[0]
-        for screensaver in (False, True):
-            window = make_viewer(assets)
-            window.screensaver = screensaver
-            controls = {}
-            window.getControl = lambda i: controls.setdefault(i, Recorder())
-            window.info, window.more = 1, None
-            counters = []
-            for i in range(len(assets) * 4):
-                window.index = i % len(assets)
-                window.caption(assets[window.index])
-                counters.append(window.getProperty('immich.position'))
-            spots = {g: [c[1:] for c in controls.get(g, Recorder()).calls if c[0] == 'setPosition'] for g in (310, 320)}
-            if not screensaver:
-                self.assertEqual((spots, counters[0]), ({310: [], 320: []}, '1 / 3'))
-                continue
-            self.assertEqual(set(counters), {''})                   # no counter
-            for found in spots.values():
-                self.assertEqual(len(found), len(counters))
-                self.assertGreater(len(set(found)), 1)
-                self.assertTrue(all(abs(x) <= viewer.DRIFT[0] and abs(y) <= viewer.DRIFT[1] for x, y in found))
-
-    def test_screensaver_text_changes_corners(self):
-        assets = api.ImmichClient().search_page(size=3)[0]
-        window = make_viewer(assets)
-        window.screensaver, window.info, window.more = True, 1, None
-        window.getControl = lambda i: Recorder()
-        now, corners = [viewer.CORNER_TIME * 1000 + 1], []
-        with mock.patch.object(viewer.time, 'time', lambda: now[0]):
-            for n in range(24):
-                window.caption(assets[n % len(assets)])
-                corners.append((window.getProperty('immich.edge'), window.getProperty('immich.side')))
-                now[0] += viewer.CORNER_TIME / 6
-        self.assertEqual(corners, [viewer.CORNERS[n // 6 % 4] for n in range(24)])   # 6 photos to a corner, in turn
-
-    def test_skin_lets_the_text_wander(self):
-        import xml.etree.ElementTree as ET
-        root = ET.parse(os.path.join(ROOT, 'resources', 'skins', 'default', '1080i', 'script-immich-viewer.xml'))
-        groups = {c.get('id'): ' '.join(l.text or '' for l in c.iter('label')) for c in root.iter('control') if c.get('id') in ('310', '320')}
-        self.assertIn('immich.date', groups.get('310', ''))
-        self.assertIn('System.Time', groups.get('320', ''))
-        top, right = 'Window.Property(immich.edge),top', 'Window.Property(immich.side),right'
-        for gid in ('310', '320'):                          # moves to the other edge
-            group = next(c for c in root.iter('control') if c.get('id') == gid)
-            self.assertTrue(any(top in (a.get('condition') or '') for a in group.findall('animation')))
-        for label in ('immich.date', 'System.Time'):        # one copy for each side
-            sides = [c.findtext('visible') for c in root.iter('control')
-                     if label in (c.findtext('label') or '') and c.findtext('textcolor') == 'DDFFFFFF']
-            self.assertTrue(all(right in v for v in sides))
-            self.assertEqual(sorted('!String.IsEqual({})'.format(right) in v for v in sides), [False, True])
-
-    def test_skin_outlines_the_text(self):
-        import xml.etree.ElementTree as ET
-        root = ET.parse(os.path.join(ROOT, 'resources', 'skins', 'default', '1080i', 'script-immich-viewer.xml'))
-        groups = [root.find('controls')] + [c for c in root.iter('control') if c.get('type') == 'group']
-        outlined = []
-        for group in groups:
-            labels = [c for c in group if c.get('type') == 'label']
-            texts = [c for c in labels if c.findtext('textcolor') == 'DDFFFFFF']
-            outlined += [c.findtext('label') for c in texts]
-            for text in texts:
-                copies = labels[labels.index(text) - 24:labels.index(text)]    # halo 3 px out and ring 1 px out, drawn first
-                self.assertEqual({c.findtext('textcolor') for c in copies}, {'34000000', 'C0000000'})
-                for c in copies:
-                    for tag in ('label', 'visible', 'font', 'align', 'width', 'height'):
-                        self.assertEqual(c.findtext(tag), text.findtext(tag))
-                    self.assertEqual([a.attrib for a in c.findall('animation')], [a.attrib for a in text.findall('animation')])
-                    for tag in ('left', 'right', 'top'):
-                        if text.find(tag) is not None:
-                            self.assertLessEqual(abs(int(c.findtext(tag)) - int(text.findtext(tag))), 3)
-                self.assertIsNone(text.find('shadowcolor'))
-        for prop in ('immich.date', 'immich.place', 'immich.position', 'System.Time', 'immich.status'):
-            self.assertTrue(any(prop in label for label in outlined), prop)
-
-    def test_viewer_window_is_freed(self):
-        import gc
-        import weakref
-        refs = []
-
-        def run(window):
-            window.getControl = lambda i: Recorder()
-            with mock.patch.object(kodi, 'setting_bool', lambda k: False):
-                window.setup()
-            refs.append(weakref.ref(window))
-        gc.disable()                                        # Kodi checks for leftovers before any collection
-        try:
-            with mock.patch.object(viewer.Viewer, 'run', run):
-                for screensaver in (False, True):
-                    viewer.play(api.ImmichClient(), [{'id': 'p', 'image': True}], screensaver=screensaver)
-        finally:
-            gc.enable()
-        self.assertEqual([r() for r in refs], [None, None])
-
-    def test_screensaver_leaves_the_player_alone(self):
-        xbmc.BUILTINS.clear()
-        assets = api.ImmichClient().search_page(size=2)[0]
-        window = make_viewer(assets)
-        window.screensaver = True
-        window.actions = [10]
-        with mock.patch.object(xbmc, 'Player', Video):
-            window.run()
-        self.assertNotIn(viewer.STOP, xbmc.BUILTINS)
 
     def test_settings_offer_the_sources(self):
         import xml.etree.ElementTree as ET

@@ -2,7 +2,6 @@
 """plugin:// router and directory listings."""
 import json
 import os
-import random
 import traceback
 from datetime import date, datetime
 from urllib.parse import parse_qsl, urlencode
@@ -11,7 +10,7 @@ import xbmc
 import xbmcgui
 import xbmcplugin
 
-from . import items, kodi, signin, tiles, viewer
+from . import items, kodi, screensaver, signin, tiles
 from .api import ApiError, AuthError, ImmichClient
 
 BASE = 'plugin://{}/'.format(kodi.ADDON_ID)
@@ -28,8 +27,9 @@ def url_for(action, **params):
     return BASE + '?' + urlencode({k: v for k, v in params.items() if v is not None and v != ''})
 
 
-def run_plugin(action, **params):
-    return 'RunPlugin({})'.format(url_for(action, **params))
+def slideshow(order=None, **source):
+    """The builtin for Kodi's slideshow of a source; order: random, notrandom, or None for Kodi's own setting."""
+    return 'SlideShow({})'.format(','.join([url_for('slides', **source)] + ([order] if order else [])))
 
 
 def end(succeeded=True, cache_to_disc=False):
@@ -82,6 +82,7 @@ def covers(client, wanted, buckets):
 def action_item(label, action, icon=None, **params):
     li = xbmcgui.ListItem(label, offscreen=True)
     li.setArt({'icon': icon or kodi.ICON, 'thumb': icon or kodi.ICON})
+    li.setProperty('unplayable', 'true')         # Kodi's own Slideshow button takes every item in a list
     xbmcplugin.addDirectoryItem(HANDLE, url_for(action, **params), li, isFolder=False)
 
 
@@ -106,7 +107,7 @@ def root():
     if probe(lambda: any(a.get('assetCount') for a in client.albums()), True, True):
         folder(kodi.L(30001), 'albums', tiles.art('albums'))
     folder(kodi.L(30022), 'search_menu', tiles.art('search_menu'))
-    action_item(kodi.L(30006), 'play', tiles.art('shuffle'), source='random', shuffle='1')
+    action_item(kodi.L(30006), 'play', tiles.art('shuffle'), source='random')
     action_item(kodi.L(30003), 'settings')
     end()
 
@@ -141,8 +142,7 @@ def month_name(month):
 
 
 def slideshow_menu(**source):
-    return [(kodi.L(30004), run_plugin('play', shuffle='0', **source)),
-            (kodi.L(30005), run_plugin('play', shuffle='1', **source))]
+    return [(kodi.L(30004), slideshow('notrandom', **source)), (kodi.L(30005), slideshow('random', **source))]
 
 
 def timeline(client, year=None):
@@ -301,21 +301,21 @@ def in_order(found):
     return [(y, sorted(assets, key=lambda a: a['taken'] or datetime.min, reverse=newest_first())) for y, assets in found]
 
 
+def photo_size(client):
+    return 'fullsize' if kodi.setting_bool('hires') and client.can_download() else 'preview'
+
+
 def list_assets(client, assets, source, category=None, more=None, play=True):
-    """source: params that let the viewer fetch the same assets again; more: next page params."""
+    """source: params that let a slideshow fetch all of the assets; more: next page params."""
     xbmcplugin.setContent(HANDLE, 'images')
     if category:
         xbmcplugin.setPluginCategory(HANDLE, category)
     if assets and play:
         action_item(kodi.L(30004), 'play', **source)
-    own_viewer = kodi.setting_bool('viewer')
-    size = 'fullsize' if not own_viewer and kodi.setting_bool('hires') and client.can_download() else 'preview'
+    size = photo_size(client)
     for asset in assets:
-        path = url_for('play', start=asset['id'], autoplay='0', shuffle='0', **source) \
-            if own_viewer and asset['image'] else None
-        li, url = items.asset_item(client, asset, path, size)
-        li.addContextMenuItems([(kodi.L(30004), run_plugin('play', start=asset['id'], shuffle='0', **source))])
-        xbmcplugin.addDirectoryItem(HANDLE, path or url, li, isFolder=False)
+        li, url = items.asset_item(client, asset, size)
+        xbmcplugin.addDirectoryItem(HANDLE, url, li, isFolder=False)
     if more:
         more = dict(more)
         folder(kodi.L(30011), more.pop('action'), kodi.ICON, **more)
@@ -388,25 +388,30 @@ def source_assets(client, params):
     return []
 
 
-def video(client, asset_id, clip=False):
-    li = xbmcgui.ListItem(path=client.clip_url(asset_id) if clip else client.video_url(asset_id), offscreen=True)
+def video(client, asset_id):
+    li = xbmcgui.ListItem(path=client.video_url(asset_id), offscreen=True)
     li.setMimeType('video/mp4')
     li.setContentLookup(False)
     xbmcplugin.setResolvedUrl(HANDLE, True, li)
 
 
-def play(client, params):
-    xbmc.executebuiltin('ActivateWindow(busydialognocancel)')
-    try:
-        assets = source_assets(client, params)
-    finally:
-        xbmc.executebuiltin('Dialog.Close(busydialognocancel)')
-    shuffle = params.get('shuffle')
-    if shuffle == '1' or (shuffle is None and kodi.setting_bool('shuffle')):
-        random.shuffle(assets)
-    start = next((i for i, a in enumerate(assets) if a['id'] == params.get('start')), 0)
-    more = client.random if params.get('source') == 'random' else None
-    viewer.play(client, assets, start, autoplay=params.get('autoplay') != '0', more=more)
+def slides(client, params):
+    assets = source_assets(client, params)
+    if not xbmc.getCondVisibility('System.GetBool(pictures.showvideos)'):
+        assets = [a for a in assets if a['image']]
+    if not assets:
+        kodi.notify(kodi.L(30701))
+    list_slides(client, assets)
+
+
+def list_slides(client, assets):
+    """A listing for Kodi's slideshow, which orders it by label."""
+    size = photo_size(client)
+    for n, asset in enumerate(assets):
+        li, url = items.asset_item(client, asset, size)
+        li.setLabel('{:06d}'.format(n))
+        xbmcplugin.addDirectoryItem(HANDLE, url, li, isFolder=False)
+    end()
 
 
 # --------------------------------------------------------------------- main
@@ -443,6 +448,8 @@ def dispatch(action, params):
     elif action == 'signout':
         signin.sign_out()
         xbmc.executebuiltin('Container.Refresh')
+    elif action == 'screensaver':
+        screensaver.slides(ImmichClient())
     elif not signin.is_signed_in():
         kodi.error(kodi.L(30615))
         end(False)
@@ -480,9 +487,12 @@ def dispatch(action, params):
     elif action == 'person':
         person(ImmichClient(), params)
     elif action == 'play':
-        play(ImmichClient(), params)
-    elif action in ('video', 'clip'):
-        video(ImmichClient(), params['id'], clip=action == 'clip')
+        source = {k: v for k, v in params.items() if k != 'action'}
+        xbmc.executebuiltin(slideshow('random' if source.get('source') == 'random' else None, **source))
+    elif action == 'slides':
+        slides(ImmichClient(), params)
+    elif action == 'video':
+        video(ImmichClient(), params['id'])
     else:
         kodi.log('unknown action {}'.format(action))
         end(False)
