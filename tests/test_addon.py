@@ -410,6 +410,54 @@ class Proxy(unittest.TestCase):
         with urlopen(Request(url, headers={'Range': 'bytes=10-19'}), timeout=10) as resp:
             self.assertEqual(resp.read(), photo[10:20])
 
+    def test_edits_made_in_immich_kept_at_full_size(self):
+        whole, cut = (next(a for a in mock_immich.ASSETS if a['edited'] is e and a['n'] % 7 not in (3, 5)) for e in (False, True))
+        for asset, want in ((whole, False), (cut, True)):
+            for name in ('', '.jpg'):                   # the viewer's and the slideshow's
+                url = f'{self.base}/api/assets/{asset["id"]}/thumbnail{name}?size=fullsize'
+                for headers in ({}, {'Range': 'bytes=0-'}):
+                    with self.subTest(edited=want, name=name, headers=headers), \
+                            urlopen(Request(url, headers=headers), timeout=10) as resp:
+                        self.assertEqual(resp.read(), mock_immich.png(asset, 1440, edited=want))
+
+    def test_photo_shown_when_its_edits_cannot_be_looked_up(self):
+        asset = next(a for a in mock_immich.ASSETS if a['edited'] and a['n'] % 7 not in (3, 5))
+        cut_short = mock.MagicMock()
+        cut_short.__enter__().read.side_effect = IncompleteRead(b'')
+        for answer in (HTTPError('', 403, 'no asset.read', {}, None), HTTPError('', 503, 'down', {}, None), cut_short,
+                       io.BytesIO(b'<html>'), io.BytesIO(b'[]')):
+            def look_up(req, **kwargs):
+                if not req.full_url.endswith(asset['id']):
+                    return urlopen(req, **kwargs)
+                if isinstance(answer, HTTPError):
+                    raise answer
+                return answer
+            with self.subTest(answer=answer), mock.patch.object(proxy, 'urlopen', look_up), \
+                    urlopen(f'{self.base}/api/assets/{asset["id"]}/thumbnail.jpg?size=fullsize', timeout=10) as resp:
+                self.assertEqual((resp.status, resp.read()), (200, mock_immich.png(asset, 1440)))
+
+    def test_unreachable_immich_asked_once(self):
+        self.server.photos.clear()
+        tried = []
+
+        def away(req, **kwargs):
+            tried.append(req.full_url)
+            raise OSError('no route')
+        with mock.patch.object(proxy, 'urlopen', away), self.assertRaises(HTTPError) as got:
+            urlopen(f'{self.base}/api/assets/{mock_immich.ASSETS[2]["id"]}/thumbnail.jpg?size=fullsize', timeout=10)
+        self.assertEqual((got.exception.code, len(tried)), (502, 1))        # Kodi waits five seconds for us at exit
+
+    def test_photo_not_asked_for_once_kodi_closes(self):
+        tried = []
+
+        def look_up(req, **kwargs):
+            tried.append(req.full_url)
+            return io.BytesIO(b'{}')
+        with mock.patch.object(proxy, 'urlopen', look_up), mock.patch.object(api, 'aborting', lambda: True), \
+                self.assertRaises(OSError):
+            urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize', timeout=10)
+        self.assertEqual(len(tried), 1)
+
     def test_avif_original_sent_as_its_preview(self):
         avif = next(a['id'] for a in mock_immich.ASSETS if a['n'] % 7 == 3)
         with urlopen(f'{self.base}/api/assets/{avif}/thumbnail?size=preview&edited=true', timeout=10) as resp:
@@ -1201,6 +1249,15 @@ class PhotoOrder(NoProxy):
     def test_memories_newest_year_first(self):
         years = [y for y, _ in plugin.today_memories(self.client)]
         self.assertEqual(years, sorted(years, reverse=True))
+
+
+class Shape(unittest.TestCase):
+    def test_an_edit_has_its_own_size(self):
+        turned = {'exifImageWidth': 4080, 'exifImageHeight': 3072, 'orientation': '6'}
+        for edited, size in ((False, (3072, 4080)), (True, (1000, 500))):
+            with self.subTest(edited=edited):
+                a = api.from_asset({'id': 'a', 'isEdited': edited, 'width': 1000, 'height': 500, 'exifInfo': turned})
+                self.assertEqual((a['width'], a['height'], a['ratio']), size + (size[0] / size[1],))
 
 
 class KodiViewer(NoProxy):

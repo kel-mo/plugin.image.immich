@@ -119,8 +119,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         headers = {k: self.headers[k] for k in REQUEST_HEADERS if self.headers.get(k)}
         headers['x-api-key'] = api_key
-        req = Request(base_url + path + ask + query, headers=headers, method=self.command)
         try:
+            if PHOTO.match(path) and FULLSIZE.search(self.path) and self.edited(base_url + path[:-len('/thumbnail')], api_key):
+                query += '&edited=true'
+            if api.aborting():
+                return
+            req = Request(base_url + path + ask + query, headers=headers, method=self.command)
             resp = urlopen(req, timeout=TIMEOUT, context=self.server.ssl_ctx)
             ctype = resp.headers.get_content_type()
             if whole(resp) and PHOTO.match(path) and FULLSIZE.search(self.path) and \
@@ -173,6 +177,14 @@ class Handler(BaseHTTPRequestHandler):
                     announce(path, self.path)
                 if keep is not None and not api.aborting():
                     self.server.keep(self.path, resp.headers.get('Content-Type'), b''.join(keep))
+
+    def edited(self, asset_url, api_key):
+        """Whether the photo was edited in Immich, which then has a full size copy with the edits."""
+        try:
+            with urlopen(Request(asset_url, headers={'x-api-key': api_key}), timeout=TIMEOUT, context=self.server.ssl_ctx) as resp:
+                return bool(json.loads(resp.read()).get('isEdited'))
+        except (HTTPError, IncompleteRead, ValueError, AttributeError):     # refused, cut short, not JSON, not an object
+            return False
 
     def send_kept(self, path):
         """A recent photo again from its copy, while Immich can't send it; False without one."""

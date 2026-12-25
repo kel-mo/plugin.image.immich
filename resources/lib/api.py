@@ -229,7 +229,7 @@ class ImmichClient:
 
     def thumb_url(self, asset_id, size='thumbnail', named=False):
         """named: ends in .jpg, as Kodi's slideshow only looks for a gain map then; the proxy drops it."""
-        # fullsize only falls back to the original when edits are not requested
+        # fullsize only falls back to the original when edits are not requested; the proxy asks for them where there are any
         return self.media_url('/assets/{}/thumbnail{}'.format(asset_id, '.jpg' if named else ''), size=size,
                               edited=None if size == 'fullsize' else 'true')
 
@@ -304,9 +304,11 @@ def from_bucket(row):
 
 def from_asset(a):
     exif = a.get('exifInfo') or {}
-    width, height = exif.get('exifImageWidth') or a.get('width'), exif.get('exifImageHeight') or a.get('height')
-    if exif.get('orientation') in ('5', '6', '7', '8', 5, 6, 7, 8):
-        width, height = height, width
+    width, height = a.get('width'), a.get('height')
+    if not (a.get('isEdited') and width and height):    # exif has the size from before the edit
+        width, height = exif.get('exifImageWidth') or width, exif.get('exifImageHeight') or height
+        if exif.get('orientation') in ('5', '6', '7', '8', 5, 6, 7, 8):
+            width, height = height, width
     return {'id': a['id'], 'image': a.get('type') != 'VIDEO', 'taken': _iso(a.get('localDateTime')),
             'ratio': (width / height) if width and height else 1.0,
             'duration': _seconds(a.get('duration')), 'city': exif.get('city'),
