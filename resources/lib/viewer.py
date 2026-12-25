@@ -135,12 +135,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
         sample = SUPERSAMPLE if kodi.setting_bool('smooth_zoom') else 1.0   # needs Kodi with mipmapped textures
         self.scale = self.zoom / 100.0 * sample if self.kenburns else 1.0   # how far photo controls outsize the screen
         self.height = gui_height()        # once: getInfoLabel keeps the GIL while it waits on Kodi's GUI lock
-        self.size = 'preview'
-        if kodi.setting_bool('hires'):
-            if self.client.can_download():
-                self.size = 'fullsize'
-            else:
-                kodi.notify(kodi.L(30702))
+        self.size = 'fullsize' if kodi.setting_bool('full_resolution') and self.client.can_download() else 'preview'
         self.info = 1 if kodi.setting_bool('captions') else 0   # 0 nothing, 1 caption, 2 caption and details
         self.motion = kodi.setting_bool('motion')
         self.raws = {}

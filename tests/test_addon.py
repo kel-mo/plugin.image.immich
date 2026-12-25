@@ -681,7 +681,7 @@ class KenBurns(NoProxy):
         controls = {}
         with mock.patch.object(window, 'getControl', lambda i: controls.setdefault(i, Recorder())), \
                 mock.patch.object(xbmc, 'getInfoLabel', lambda s: height if s == 'System.ScreenHeight' else ''), \
-                mock.patch.object(kodi, 'setting_bool', lambda k: {'kenburns': kenburns, 'hires': hires, 'smooth_zoom': smooth}.get(k, False)), \
+                mock.patch.object(kodi, 'setting_bool', lambda k: {'kenburns': kenburns, 'full_resolution': hires, 'smooth_zoom': smooth}.get(k, False)), \
                 mock.patch.object(window.client, 'key_info', lambda: {'permissions': ['all']}), \
                 mock.patch.object(kodi, 'setting_int', lambda k: {'slide_time': 5, 'zoom': zoom}.get(k, 0)):
             window.setup()
@@ -1263,17 +1263,17 @@ class Shape(unittest.TestCase):
 
 
 class KodiViewer(NoProxy):
-    def listed(self, viewer='false', hires='true', perms=('all',)):
+    def listed(self, viewer='false', hires=None, perms=('all',)):
         client = api.ImmichClient()
         del xbmcplugin.ITEMS[:]
-        with mock.patch.dict(xbmcaddon.SETTINGS, {'viewer': viewer, 'hires': hires}), \
+        with mock.patch.dict(xbmcaddon.SETTINGS, {'viewer': viewer, **({} if hires is None else {'full_resolution': hires})}), \
                 mock.patch.object(client, 'key_info', lambda: {'permissions': list(perms)}):
             plugin.album(client, {'album_id': 'album-1'})
         return [url for url, li, _ in xbmcplugin.ITEMS if '/thumbnail' in url]
 
     def test_full_resolution_follows_the_setting(self):
         self.assertTrue(self.listed())
-        self.assertTrue(all('size=fullsize' in url for url in self.listed()))
+        self.assertTrue(all('size=fullsize' in url for url in self.listed()))             # on by default
         self.assertTrue(all('size=preview' in url for url in self.listed(hires='false')))
 
     def test_photos_named_as_jpegs(self):
@@ -1353,7 +1353,7 @@ class Loading(NoProxy):
     def viewer(self):
         window = make_viewer(api.ImmichClient().search_page(size=5)[0])
         window.getControl = lambda i: Recorder()
-        with mock.patch.object(kodi, 'setting_bool', lambda k: k == 'hires'), \
+        with mock.patch.object(kodi, 'setting_bool', lambda k: k == 'full_resolution'), \
                 mock.patch.object(window.client, 'key_info', lambda: {'permissions': ['all']}):
             window.setup()
         return window
@@ -1601,6 +1601,15 @@ class TextureCache(NoProxy):
                                      or want['operator'] == 'contains' and want['value'] in t['url']]}
             return 'OK'
         return calls, jsonrpc
+
+    def test_preview_without_the_download_permission(self):
+        window = make_viewer(api.ImmichClient().search_page(size=2)[0])
+        window.getControl = lambda i: Recorder()
+        for perms, size in ((['asset.read'], 'preview'), (['all'], 'fullsize')):
+            del xbmcgui.LOG[:]
+            with self.subTest(perms=perms), mock.patch.object(window.client, 'key_info', lambda: {'permissions': perms}):
+                window.setup()
+                self.assertEqual((window.size, xbmcgui.LOG), (size, []))        # nothing said: nobody asked for it
 
     def test_photo_skips_the_cache(self):
         window = make_viewer(api.ImmichClient().search_page(size=2)[0])

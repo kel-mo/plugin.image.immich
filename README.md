@@ -25,8 +25,8 @@ Needs Immich 2.0 or newer, and Kodi 22.
 
 1. In Immich, open *Account settings → API keys* and create a key. It needs
    at least `asset.read`, `asset.view`, `album.read` and `user.read`. Add
-   `person.read` for people, `memory.read` for *On this day* and
-   `asset.download` for full resolution photos.
+   `asset.download` for full resolution photos, `person.read` for people and
+   `memory.read` for *On this day*.
 2. Open Immich under *Pictures* in Kodi and choose *Sign in*, or open the
    add-on settings.
 3. Enter your server address and the API key.
@@ -43,6 +43,11 @@ library. During the slideshow:
 | Select, Play, Pause | Pause or resume |
 | Info | Caption, caption and photo details, or nothing |
 | Back | Close |
+
+Photos show at full resolution. If they load too slowly, turn off *Full
+resolution* in the add-on settings to use Immich's previews. iPhone HEIC photos
+show as previews, unless Immich's administrator turns on *Enable full-size image
+generation* under *Image Settings*.
 
 Photos play oldest first; *Photo order* turns that around. Time per photo,
 crossfade, pan and zoom, shuffle and videos are also in the

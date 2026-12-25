@@ -213,7 +213,7 @@ msgid "Full resolution"
 msgstr ""
 
 msgctxt "#30217"
-msgid "Loads the original photo instead of a 1440 pixel preview. Slower, especially on small devices. The API key needs the asset.download permission."
+msgid "Shows your photos as they are on the server. Turn it off to use Immich's 1440 pixel previews, which load faster on small devices. Previews are also used when the API key has no asset.download permission."
 msgstr ""
 
 msgctxt "#30218"
@@ -374,10 +374,6 @@ msgstr ""
 
 msgctxt "#30701"
 msgid "Nothing to show"
-msgstr ""
-
-msgctxt "#30702"
-msgid "Full resolution needs an API key with the asset.download permission. Showing previews."
 msgstr ""
 
 msgctxt "#30703"
