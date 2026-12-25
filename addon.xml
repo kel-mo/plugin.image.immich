@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.image.immich" name="Immich" version="0.3.22" provider-name="kel-mo">
+<addon id="plugin.image.immich" name="Immich" version="0.3.23" provider-name="kel-mo">
   <requires>
     <import addon="xbmc.python" version="3.1.1"/>
   </requires>
@@ -16,7 +16,11 @@
     <license>GPL-2.0-or-later</license>
     <source>https://github.com/kel-mo/plugin.image.immich</source>
     <website>https://immich.app</website>
-    <news>v0.3.22
+    <news>v0.3.23
+- Photos show at full resolution. For Immich's smaller previews, turn off "Full resolution" in the Slideshow settings
+- Full resolution keeps the crops and other edits made in Immich
+- Photos in lists are sharper
+v0.3.22
 - The add-on writes to Kodi's log only with debug logging on
 v0.3.21
 - Moving photo clips are off unless you turn on "Play moving photo clips" in the Slideshow settings
@@ -34,9 +38,7 @@ v0.3.19
 v0.3.18
 - Photos the size of the screen, such as 4K ones on a 4K TV, zoom like the rest instead of sitting still
 v0.3.17
-- The screensaver plays chosen albums from start to finish, one after another. Shuffle in its settings mixes them instead
-v0.3.16
-- The screensaver can show the albums you choose, or one random album each time it starts</news>
+- The screensaver plays chosen albums from start to finish, one after another. Shuffle in its settings mixes them instead</news>
     <assets>
       <icon>resources/icon.png</icon>
       <fanart>resources/fanart.jpg</fanart>
