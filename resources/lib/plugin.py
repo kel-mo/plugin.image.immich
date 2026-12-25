@@ -302,7 +302,7 @@ def in_order(found):
 
 
 def photo_size(client):
-    return 'fullsize' if kodi.setting_bool('hires') and client.can_download() else 'preview'
+    return 'fullsize' if kodi.setting_bool('full_resolution') and client.can_download() else 'preview'
 
 
 def list_assets(client, assets, source, category=None, more=None, play=True):

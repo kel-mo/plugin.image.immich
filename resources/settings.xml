@@ -145,7 +145,7 @@
           </constraints>
           <control type="list" format="string"/>
         </setting>
-        <setting id="hires" type="boolean" label="30216" help="30217">
+        <setting id="full_resolution" type="boolean" label="30216" help="30217">
           <level>0</level>
           <default>true</default>
           <control type="toggle"/>

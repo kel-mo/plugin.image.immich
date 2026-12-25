@@ -780,7 +780,7 @@ class KodiViewer(NoProxy):
     def listed(self, hires=None, perms=('all',)):
         client = api.ImmichClient()
         del xbmcplugin.ITEMS[:]
-        with mock.patch.dict(xbmcaddon.SETTINGS, {} if hires is None else {'hires': hires}), \
+        with mock.patch.dict(xbmcaddon.SETTINGS, {} if hires is None else {'full_resolution': hires}), \
                 mock.patch.object(client, 'key_info', lambda: {'permissions': list(perms)}):
             plugin.album(client, {'album_id': 'album-1'})
         return [url for url, li, _ in xbmcplugin.ITEMS if '/thumbnail' in url]
