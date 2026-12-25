@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.image.immich" name="Immich" version="0.3.22" provider-name="kel-mo">
+<addon id="plugin.image.immich" name="Immich" version="1.0.0" provider-name="kel-mo">
   <requires>
+    <import addon="xbmc.addon" version="22.90.701"/>
     <import addon="xbmc.python" version="3.1.3"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="default.py">
@@ -16,27 +17,11 @@
     <license>GPL-2.0-or-later</license>
     <source>https://github.com/kel-mo/plugin.image.immich</source>
     <website>https://immich.app</website>
-    <news>v0.3.22
-- The add-on writes to Kodi's log only with debug logging on
-v0.3.21
-- Moving photo clips are off unless you turn on "Play moving photo clips" in the Slideshow settings
-- In the Kodi picture viewer with Full resolution, Ultra HDR photos can show in HDR on a future Kodi with HDR photo support
-- In the Kodi picture viewer with Full resolution, AVIF photos come as their preview, as some Kodi builds can't show AVIF
-v0.3.20
-- The screensaver starts from a random one of the chosen albums, instead of always the same one
-- With Random album, the screensaver moves on to another album when one ends, instead of repeating it
-v0.3.19
-- Needs a Kodi 22 newer than RC1, with Python API 3.1.1
-- Rotated photos show at full resolution again
-- When paused, stepping to a moving photo plays its short clip once, slowed down
-- After Kodi wakes from sleep, the slideshow shows recent photos until Immich answers again, instead of empty ones
-- Full resolution also works when photos open in the Kodi picture viewer
-v0.3.18
-- Photos the size of the screen, such as 4K ones on a 4K TV, zoom like the rest instead of sitting still
-v0.3.17
-- The screensaver plays chosen albums from start to finish, one after another. Shuffle in its settings mixes them instead
-v0.3.16
-- The screensaver can show the albums you choose, or one random album each time it starts</news>
+    <news>v1.0.0
+- Needs Kodi 23. Kodi 22 stays on the 0.3 versions
+- Slideshows play in Kodi's own slideshow. Time per photo, pan and zoom, shuffle and the date are in Kodi's settings, under Player > Pictures
+- The screensaver is Kodi's slideshow too, and leaves an open photo or a paused video or game alone
+- Gone with the add-on's own viewer: the place, the clock, photo details, the crossfade time and slowed-down moving photos</news>
     <assets>
       <icon>resources/icon.png</icon>
       <fanart>resources/fanart.jpg</fanart>

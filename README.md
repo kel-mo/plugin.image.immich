@@ -9,9 +9,21 @@ back and watch them in Kodi's own slideshow, or as the screensaver.
 
 View only: the add-on never changes anything on the server.
 
-Needs Immich 2.0 or newer, and Kodi 23.
+Needs Immich 2.0 or newer, and Kodi 23. For Kodi 22 there are the 0.3
+versions, in the [`piers`](https://github.com/kel-mo/plugin.image.immich/tree/piers)
+branch.
 
 ## Install
+
+### Kodi 23
+
+Version 1.0 isn't released yet. To try it:
+
+1. Run `python3 build.py` in a checkout of this branch. It puts a zip in `dist/`.
+2. In Kodi, turn on *Settings → System → Add-ons → Unknown sources*.
+3. *Add-ons → Install from zip file* and pick that zip.
+
+### Kodi 22
 
 1. In Kodi, turn on *Settings → System → Add-ons → Unknown sources*.
 2. Download the `repository.kelmo-<version>.zip` linked at the top of
