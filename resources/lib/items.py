@@ -35,7 +35,7 @@ def asset_item(client, asset, path=None, size='preview'):
     label = when(asset['taken']) or asset['id']
     thumb = client.thumb_url(asset['id'])
     if asset['image']:
-        url = client.thumb_url(asset['id'], size, named=size == 'fullsize')
+        url = client.photo_url(asset['id'], size)
     else:
         url = video_path(asset['id'])
     li = xbmcgui.ListItem(label, place(asset), path=path or url, offscreen=True)
@@ -48,6 +48,7 @@ def asset_item(client, asset, path=None, size='preview'):
         if path:
             return li, url                      # not a picture to Kodi, or its slideshow grabs it
         li.setMimeType('image/jpeg')
+        li.setArt({'fanart': thumb})            # or skins load the original as a backdrop
         tag = li.getPictureInfoTag()
         if asset['taken']:
             tag.setDateTimeTaken(asset['taken'].strftime('%Y-%m-%dT%H:%M:%S'))

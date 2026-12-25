@@ -182,7 +182,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
         group, back, cover, fit = self.layers[layer]
         group.setAnimations([anim('fade', start=0, end=0, time=0)])   # may still be fading out
         size = asset['shown_size'] = self.photo_size(asset)
-        url = self.client.thumb_url(asset['id'], size)
+        url = self.client.photo_url(asset['id'], size)
         for control in (back, cover, fit):          # Kodi shows the old texture until the new one loads
             control.setImage('')
         pan = self.pans(asset)
@@ -232,9 +232,9 @@ class Viewer(xbmcgui.WindowXMLDialog):
                     thumbhash.write_png(path, *thumbhash.decode(asset['thumbhash']))
                 except (ValueError, IndexError, OSError) as e:
                     kodi.log('thumbhash failed: {}'.format(e))
-                    return self.client.thumb_url(asset['id'])
+                    return self.client.thumb_url(asset['id'], 'thumbnail')
             return path
-        return self.client.thumb_url(asset['id'])
+        return self.client.thumb_url(asset['id'], 'thumbnail')
 
     def raw(self, asset):
         """The full asset, fetched once and quickly; None on failure so it's tried again later."""
@@ -517,7 +517,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
             self.span(ctrl, asset['ratio'], 1.0)
         else:
             self.outsize(ctrl, scale=1.0)
-        url = self.client.thumb_url(asset['id'], asset['shown_size'])
+        url = self.client.photo_url(asset['id'], asset['shown_size'])
         ctrl.setImage(url, False)
         self.still = {'ctrl': ctrl, 'name': '{}:{}'.format(asset['id'], asset['shown_size']), 'since': time.time(),
                       'arrived': None, 'shown': False}

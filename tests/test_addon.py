@@ -338,7 +338,7 @@ class Proxy(unittest.TestCase):
 
     def test_finished_photo_announced(self):
         since = time.time()
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize'
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize'
         urlopen(Request(url, method='HEAD'), timeout=10).close()
         time.sleep(0.2)
         self.assertEqual(self.done(since), [])
@@ -360,7 +360,7 @@ class Proxy(unittest.TestCase):
     def test_cut_off_photo_not_announced(self):
         self.upstream(BROKEN)
         since = time.time()
-        with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize', timeout=10) as resp:
+        with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize', timeout=10) as resp:
             try:
                 resp.read()
             except IncompleteRead:
@@ -373,13 +373,13 @@ class Proxy(unittest.TestCase):
         gone = '0000aaaa-0000-0000-0000-000000000000'
         since = time.time()
         with self.assertRaises(HTTPError) as got:
-            urlopen(f'{self.base}/api/assets/{gone}/thumbnail?size=preview', timeout=10)
+            urlopen(f'{self.base}/api/assets/{gone}/thumbnail.jpg?size=preview', timeout=10)
         self.assertEqual(got.exception.code, 404)
         time.sleep(0.2)
         self.assertEqual(self.failures(since), [(f'{gone}:preview', 'gone')])
 
     def test_recent_photo_sent_again_while_immich_is_away(self):
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=preview&edited=true'
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=preview&edited=true'
         with urlopen(url, timeout=10) as resp:
             photo = resp.read()
         time.sleep(0.2)
@@ -389,14 +389,14 @@ class Proxy(unittest.TestCase):
             self.assertEqual((resp.status, resp.read()), (200, photo))
         other = mock_immich.ASSETS[1]['id']
         with self.assertRaises(HTTPError) as got:
-            urlopen(f'{self.base}/api/assets/{other}/thumbnail?size=preview&edited=true', timeout=10)
+            urlopen(f'{self.base}/api/assets/{other}/thumbnail.jpg?size=preview&edited=true', timeout=10)
         self.assertEqual(got.exception.code, 502)
         time.sleep(0.2)
         self.assertEqual(self.done(since), [f'{self.asset}:preview'])
         self.assertEqual(self.failures(since), [(f'{other}:preview', 'away')])
 
     def test_photo_asked_for_in_a_range_is_kept(self):
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=fullsize'
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize'
         with urlopen(Request(url, headers={'Range': 'bytes=0-'}), timeout=10) as resp:     # as Kodi asks
             self.assertEqual(resp.status, 206)
             photo = resp.read()
@@ -413,12 +413,11 @@ class Proxy(unittest.TestCase):
     def test_edits_made_in_immich_kept_at_full_size(self):
         whole, cut = (next(a for a in mock_immich.ASSETS if a['edited'] is e and a['n'] % 7 not in (3, 5)) for e in (False, True))
         for asset, want in ((whole, False), (cut, True)):
-            for name in ('', '.jpg'):                   # the viewer's and the slideshow's
-                url = f'{self.base}/api/assets/{asset["id"]}/thumbnail{name}?size=fullsize'
-                for headers in ({}, {'Range': 'bytes=0-'}):
-                    with self.subTest(edited=want, name=name, headers=headers), \
-                            urlopen(Request(url, headers=headers), timeout=10) as resp:
-                        self.assertEqual(resp.read(), mock_immich.png(asset, 1440, edited=want))
+            url = f'{self.base}/api/assets/{asset["id"]}/thumbnail.jpg?size=fullsize'
+            for headers in ({}, {'Range': 'bytes=0-'}):
+                with self.subTest(edited=want, headers=headers), \
+                        urlopen(Request(url, headers=headers), timeout=10) as resp:
+                    self.assertEqual(resp.read(), mock_immich.png(asset, 1440, edited=want))
 
     def test_photo_shown_when_its_edits_cannot_be_looked_up(self):
         asset = next(a for a in mock_immich.ASSETS if a['edited'] and a['n'] % 7 not in (3, 5))
@@ -501,13 +500,16 @@ class Proxy(unittest.TestCase):
                                      ('image/png', b'' if method == 'HEAD' else preview))
         gif = next(a['id'] for a in mock_immich.ASSETS if a['n'] % 7 == 5)
         with urlopen(f'{self.base}/api/assets/{gif}/thumbnail?size=fullsize', timeout=10) as resp:
-            self.assertEqual(resp.headers['Content-Type'], 'image/gif')       # unnamed, so the viewer's choice
+            self.assertEqual(resp.headers['Content-Type'], 'image/gif')       # unnamed, so left alone
 
-    def test_list_thumbnails_not_kept(self):
-        with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size=thumbnail', timeout=10) as resp:
+    def test_list_photos_not_kept_or_announced(self):
+        self.server.photos.clear()
+        since = time.time()
+        with urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size=preview&edited=true', timeout=10) as resp:
             resp.read()
         time.sleep(0.2)
-        self.assertFalse([p for p in self.server.photos if 'size=thumbnail' in p])
+        self.assertFalse(self.server.photos)
+        self.assertEqual(self.done(since), [])          # or the viewer takes the photo for loaded
 
     def test_failure_reasons(self):
         codes = (200, 304, 400, 401, 403, 404, 410, 429, 500, 501, 502, 503, 504)
@@ -1274,9 +1276,21 @@ class KodiViewer(NoProxy):
         self.assertTrue(all('size=fullsize' in url for url in self.listed()))
         self.assertTrue(all('size=preview' in url for url in self.listed(hires='false')))
 
-    def test_full_resolution_named_as_a_jpeg(self):
-        self.assertTrue(all('/thumbnail.jpg?' in url for url in self.listed()))      # or Kodi skips the gain map
-        self.assertFalse([url for url in self.listed(hires='false') if '.jpg' in url])
+    def test_photos_named_as_jpegs(self):
+        for hires in ('true', 'false'):                 # or Kodi skips the gain map
+            self.assertTrue(all('/thumbnail.jpg?' in url for url in self.listed(hires=hires)))
+
+    def test_thumbnails_are_previews(self):
+        for viewer in ('false', 'true'):
+            self.listed(viewer=viewer)
+            art = [li.art for _, li, _ in xbmcplugin.ITEMS if li.props.get('immich.id')]
+            with self.subTest(viewer=viewer):
+                self.assertTrue(art and all('/thumbnail?size=preview' in a['thumb'] for a in art), art[:1])
+
+    def test_backdrops_are_previews(self):
+        self.listed()                                   # or skins load each original
+        art = [li.art for url, li, _ in xbmcplugin.ITEMS if '/thumbnail' in url]
+        self.assertTrue(art and all('/thumbnail?size=preview' in a['fanart'] for a in art), art[:1])
 
     def test_needs_the_download_permission(self):
         self.assertTrue(all('size=preview' in url for url in self.listed(perms=['asset.read'])))
@@ -1599,7 +1613,7 @@ class TextureCache(NoProxy):
         window.getControl = lambda i: Logged()
         with mock.patch.object(kodi, 'setting_bool', lambda k: False):
             window.setup()
-        url = window.client.thumb_url(window.assets[0]['id'], 'preview')
+        url = window.client.photo_url(window.assets[0]['id'], 'preview')
         calls, jsonrpc = self.fake([{'textureid': 7, 'url': url}])
         with mock.patch.object(kodi, 'jsonrpc', side_effect=jsonrpc):
             window.prepare(0, 0)

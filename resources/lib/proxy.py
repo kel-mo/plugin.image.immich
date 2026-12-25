@@ -35,7 +35,7 @@ CLIP = re.compile(r'/clip/([0-9a-f-]+)$')         # a moving photo's clip, slowe
 CLIP_SPEED = 0.6                         # moving photos' clips last a second or two, too quick to follow
 CLIP_MAX = 64 * 1024 * 1024
 CLIPS_KEPT = 2                           # Kodi reads a clip in several ranges
-VIEWED = re.compile(r'[?&]size=(preview|fullsize)(&|$)')   # the viewer's photos, not list thumbnails
+VIEWED = re.compile(r'/thumbnail\.jpg\?')   # a photo to show, not a list's, see api.photo_url
 FULLSIZE = re.compile(r'[?&]size=fullsize(&|$)')
 PHOTOS_KEPT = 4                          # recent photos sent again while Immich can't be reached
 PHOTOS_BYTES = 64 * 1024 * 1024
@@ -104,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def relay(self):
         path, ask, query = self.path.partition('?')
-        named = path.endswith('.jpg') and bool(PHOTO.match(path[:-4]))     # see api.thumb_url
+        named = path.endswith('.jpg') and bool(PHOTO.match(path[:-4]))     # see api.photo_url
         if named:
             path = path[:-4]
         if self.headers.get('Host') not in self.server.hosts:   # DNS rebinding
@@ -365,7 +365,7 @@ def failure(status):
 def announce(path, full, why=None):
     """Tell the viewer a photo has been sent in full, so it can fade it in, or why it couldn't be."""
     found = PHOTO.match(path)
-    if not found:
+    if not found or not VIEWED.search(full):
         return
     size = re.search(r'[?&]size=([a-z]+)', full)
     name = '{}:{}'.format(found.group(1), size.group(1) if size else 'thumbnail')
