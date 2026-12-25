@@ -34,11 +34,11 @@ def asset_item(client, asset, size='preview'):
     label = when(asset['taken']) or asset['id']
     thumb = client.thumb_url(asset['id'])
     if asset['image']:
-        url = client.thumb_url(asset['id'], size, named=size == 'fullsize')
+        url = client.photo_url(asset['id'], size)
     else:
         url = video_path(asset['id'])
     li = xbmcgui.ListItem(label, place(asset), path=url, offscreen=True)
-    li.setArt({'thumb': thumb, 'icon': thumb})
+    li.setArt({'thumb': thumb, 'icon': thumb, 'fanart': thumb})     # or skins load the original as a backdrop
     li.setContentLookup(False)
     li.setProperty('immich.id', asset['id'])
     if asset['taken']:

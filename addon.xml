@@ -20,6 +20,7 @@
     <news>v1.0.0
 - Needs Kodi 23. Kodi 22 stays on the 0.3 versions
 - Slideshows play in Kodi's own slideshow. Time per photo, pan and zoom, shuffle and the date are in Kodi's settings, under Player > Pictures
+- Photos show at full resolution, with the edits made in Immich. The API key needs the asset.download permission for that. Full resolution in the add-on's settings turns it off
 - The screensaver is Kodi's slideshow too, and leaves an open photo or a paused video or game alone
 - Gone with the add-on's own viewer: the place, the clock, photo details, the crossfade time and slowed-down moving photos</news>
     <assets>

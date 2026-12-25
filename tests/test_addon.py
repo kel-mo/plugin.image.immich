@@ -274,13 +274,13 @@ class Proxy(unittest.TestCase):
 
     def test_only_whole_photos_kept(self):
         self.server.photos.clear()
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size='
-        for size, headers in (('thumbnail', {}), ('preview', {'Range': 'bytes=0-9'})):
-            with urlopen(Request(url + size, headers=headers), timeout=10) as resp:
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail'
+        for name, headers in (('', {}), ('.jpg', {'Range': 'bytes=0-9'})):          # a list's, and part of a photo
+            with urlopen(Request(f'{url}{name}?size=preview', headers=headers), timeout=10) as resp:
                 resp.read()
         self.upstream(BROKEN)
         try:
-            with urlopen(url + 'preview', timeout=10) as resp:
+            with urlopen(url + '.jpg?size=preview', timeout=10) as resp:
                 resp.read()
         except IncompleteRead:
             pass
@@ -289,7 +289,7 @@ class Proxy(unittest.TestCase):
 
     def test_photo_too_big_to_keep(self):
         self.server.photos.clear()
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size=preview'
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=preview'
         with mock.patch.object(proxy, 'KEPT_BYTES', 10), urlopen(url, timeout=10) as resp:
             self.assertGreater(len(resp.read()), 10)
             time.sleep(0.2)
@@ -306,8 +306,8 @@ class Proxy(unittest.TestCase):
         self.assertEqual(list(server.photos), ['/p5', '/big'])
 
     def test_photo_waits_for_immich(self):
-        url = f'{self.base}/api/assets/{self.asset}/thumbnail?size='
-        with urlopen(url + 'preview', timeout=10) as resp:
+        url = f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=preview'
+        with urlopen(url, timeout=10) as resp:
             photo = resp.read()
         self.server.photos.clear()
         answers, tried = [HTTPError('', 503, 'down', {}, None), OSError('no route')], []
@@ -318,24 +318,52 @@ class Proxy(unittest.TestCase):
                 raise answers.pop(0)
             return urlopen(req, **kwargs)
         with mock.patch.object(proxy, 'urlopen', away), mock.patch.object(proxy, 'RETRY', 0):
-            with urlopen(url + 'preview', timeout=10) as resp:
+            with urlopen(url, timeout=10) as resp:
                 self.assertEqual((resp.status, resp.read(), len(tried)), (200, photo, 3))
 
     def test_photo_given_up_on(self):
         self.server.photos.clear()
         self.upstream('http://127.0.0.1:1')
-        for size, hold in (('thumbnail', 60), ('preview', 0.2)):            # lists don't wait
+        for name, hold in (('', 60), ('.jpg', 0.2)):                        # lists don't wait
             t = time.monotonic()
-            with self.subTest(size=size), mock.patch.object(proxy, 'HOLD', hold), mock.patch.object(proxy, 'RETRY', 0.1), \
+            with self.subTest(name=name), mock.patch.object(proxy, 'HOLD', hold), mock.patch.object(proxy, 'RETRY', 0.1), \
                     self.assertRaises(HTTPError) as got:
-                urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail?size={size}', timeout=10)
+                urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail{name}?size=preview', timeout=10)
             self.assertEqual(got.exception.code, 502)
             self.assertLess(time.monotonic() - t, 5)
 
     def test_missing_photo_fails_at_once(self):
         with mock.patch.object(proxy.time, 'sleep') as slept, self.assertRaises(HTTPError) as got:
-            urlopen(f'{self.base}/api/assets/0000aaaa-0000-0000-0000-000000000000/thumbnail?size=preview', timeout=10)
+            urlopen(f'{self.base}/api/assets/0000aaaa-0000-0000-0000-000000000000/thumbnail.jpg?size=preview', timeout=10)
         self.assertEqual((got.exception.code, slept.called), (404, False))
+
+    def test_edits_made_in_immich_kept_at_full_size(self):
+        whole, cut = (next(a for a in mock_immich.ASSETS if a['edited'] is e and a['n'] % 7 not in (3, 5)) for e in (False, True))
+        for asset, want in ((whole, False), (cut, True)):
+            url = f'{self.base}/api/assets/{asset["id"]}/thumbnail.jpg?size=fullsize'
+            for headers in ({}, {'Range': 'bytes=0-'}):
+                self.server.photos.clear()
+                with self.subTest(edited=want, headers=headers), urlopen(Request(url, headers=headers), timeout=10) as resp:
+                    self.assertEqual(resp.read(), mock_immich.png(asset, 1440, edited=want))
+
+    def test_photo_shown_when_its_edits_cannot_be_looked_up(self):
+        asset = next(a for a in mock_immich.ASSETS if a['edited'] and a['n'] % 7 not in (3, 5))
+        cut_short = mock.MagicMock()
+        cut_short.__enter__().read.side_effect = IncompleteRead(b'')
+        for answer in (HTTPError('', 403, 'no asset.read', {}, None), HTTPError('', 503, 'down', {}, None), cut_short,
+                       io.BytesIO(b'<html>'), io.BytesIO(b'[]')):
+            self.server.photos.clear()
+
+            def look_up(req, **kwargs):
+                if not req.full_url.endswith(asset['id']):
+                    return urlopen(req, **kwargs)
+                if isinstance(answer, HTTPError):
+                    raise answer
+                return answer
+            with self.subTest(answer=answer), mock.patch.object(proxy, 'urlopen', look_up), \
+                    mock.patch.object(proxy, 'HOLD', 0.2), mock.patch.object(proxy, 'RETRY', 0.1), \
+                    urlopen(f'{self.base}/api/assets/{asset["id"]}/thumbnail.jpg?size=fullsize', timeout=10) as resp:
+                self.assertEqual((resp.status, resp.read()), (200, mock_immich.png(asset, 1440)))
 
     def test_avif_original_sent_as_its_preview(self):
         avif = next(a['id'] for a in mock_immich.ASSETS if a['n'] % 7 == 3)
@@ -749,22 +777,27 @@ class PhotoOrder(NoProxy):
 
 
 class KodiViewer(NoProxy):
-    def listed(self, hires='true', perms=('all',)):
+    def listed(self, hires=None, perms=('all',)):
         client = api.ImmichClient()
         del xbmcplugin.ITEMS[:]
-        with mock.patch.dict(xbmcaddon.SETTINGS, {'hires': hires}), \
+        with mock.patch.dict(xbmcaddon.SETTINGS, {} if hires is None else {'hires': hires}), \
                 mock.patch.object(client, 'key_info', lambda: {'permissions': list(perms)}):
             plugin.album(client, {'album_id': 'album-1'})
         return [url for url, li, _ in xbmcplugin.ITEMS if '/thumbnail' in url]
 
     def test_full_resolution_follows_the_setting(self):
         self.assertTrue(self.listed())
-        self.assertTrue(all('size=fullsize' in url for url in self.listed()))
+        self.assertTrue(all('size=fullsize' in url for url in self.listed()))             # on by default
         self.assertTrue(all('size=preview' in url for url in self.listed(hires='false')))
 
-    def test_full_resolution_named_as_a_jpeg(self):
-        self.assertTrue(all('/thumbnail.jpg?' in url for url in self.listed()))      # or Kodi skips the gain map
-        self.assertFalse([url for url in self.listed(hires='false') if '.jpg' in url])
+    def test_photos_named_as_jpegs(self):
+        for hires in ('true', 'false'):                 # or Kodi skips the gain map
+            self.assertTrue(all('/thumbnail.jpg?' in url for url in self.listed(hires)))
+
+    def test_thumbnails_are_previews(self):
+        self.listed()
+        art = [li.art[k] for url, li, _ in xbmcplugin.ITEMS if '/thumbnail' in url for k in ('thumb', 'fanart')]
+        self.assertTrue(art and all('/thumbnail?size=preview' in url for url in art), art[:1])
 
     def test_needs_the_download_permission(self):
         self.assertTrue(all('size=preview' in url for url in self.listed(perms=['asset.read'])))

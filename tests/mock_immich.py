@@ -27,7 +27,7 @@ def make_assets():
         taken = start - timedelta(days=n * 7, hours=n % 5)
         aid = hashlib.md5(str(n).encode()).hexdigest()
         aid = '{}-{}-{}-{}-{}'.format(aid[:8], aid[8:12], aid[12:16], aid[16:20], aid[20:32])
-        assets.append({'id': aid, 'n': n, 'video': n % 9 == 4, 'ratio': RATIOS[n % len(RATIOS)],
+        assets.append({'id': aid, 'n': n, 'video': n % 9 == 4, 'edited': n % 9 == 2, 'ratio': RATIOS[n % len(RATIOS)],
                        'taken': taken, 'city': ['Perth', 'Kyoto', 'Hobart', None][n % 4],
                        'country': ['Australia', 'Japan', 'Australia', None][n % 4]})
     return assets
@@ -88,15 +88,17 @@ def columnar(items):
 def asset_dto(a):
     w = 1440 if a['ratio'] >= 1 else int(1440 * a['ratio'])
     return {'id': a['id'], 'type': 'VIDEO' if a['video'] else 'IMAGE',
-            'localDateTime': a['taken'].strftime('%Y-%m-%dT%H:%M:%S.000Z'), 'duration': 5000 if a['video'] else None,
+            'isEdited': a['edited'], 'localDateTime': a['taken'].strftime('%Y-%m-%dT%H:%M:%S.000Z'), 'duration': 5000 if a['video'] else None,
             'width': w, 'height': int(w / a['ratio']), 'isFavorite': a['n'] % 5 == 0,
             'exifInfo': {'city': a['city'], 'country': a['country'],
                          'state': {'Perth': 'Western Australia', 'Hobart': 'Tasmania'}.get(a['city'])},
             'thumbhash': None}
 
 
-def png(a, long_side):
+def png(a, long_side, edited=False):
     w, h = (long_side, int(long_side / a['ratio'])) if a['ratio'] >= 1 else (int(long_side * a['ratio']), long_side)
+    if edited:                                                          # cropped to its left half
+        w //= 2
     seed = hashlib.md5(a['id'].encode()).digest()
     c1, c2 = seed[:3], seed[3:6]
     rows = []
@@ -190,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
             pe = next((x for x in PEOPLE if x['id'] == parts[3]), None)
             if pe:
                 return self.send(200, png(pe['members'][0], 250), 'image/png')
+        if len(parts) == 4 and parts[2] == 'assets' and parts[3] in BY_ID:
+            return self.send(200, asset_dto(BY_ID[parts[3]]))
         if len(parts) >= 5 and parts[2] == 'assets' and parts[3] in BY_ID:
             a = BY_ID[parts[3]]
             if parts[4] == 'thumbnail':
@@ -197,7 +201,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, b'\0\0\0\x1cftypavif', 'image/avif')
                 if q.get('size') == 'fullsize' and a['n'] % 7 == 5:     # and a GIF here
                     return self.send(200, b'GIF89a\x01\0\x01\0\0\0\0;', 'image/gif')
-                return self.send(200, png(a, 250 if q.get('size') == 'thumbnail' else 1440), 'image/png')
+                return self.send(200, png(a, 250 if q.get('size') == 'thumbnail' else 1440,
+                                          a['edited'] and q.get('edited') == 'true'), 'image/png')
             if parts[4] == 'video':
                 if not os.path.exists(VIDEO):
                     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',

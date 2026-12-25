@@ -153,7 +153,7 @@ msgid "Full resolution"
 msgstr ""
 
 msgctxt "#30217"
-msgid "Loads the original photo instead of a 1440 pixel preview. Slower, especially on small devices. The API key needs the asset.download permission."
+msgid "Shows your photos as they are on the server, which HDR needs. Turn it off to use Immich's 1440 pixel previews, which load faster on small devices. Previews are also used when the API key has no asset.download permission."
 msgstr ""
 
 msgctxt "#30220"

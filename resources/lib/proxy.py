@@ -26,7 +26,6 @@ TIMEOUT = 4                              # per socket wait: a relay under way en
 CHUNK = 64 * 1024
 PORTRAITS = 50                           # recent photos a person's fanart is picked from
 FANART = re.compile(r'/fanart/(person/)?([0-9a-f-]+)$')     # a preview composed to 16:9, see backdrop.py
-SLIDE = re.compile(r'[?&]size=(preview|fullsize)(&|$)')   # a photo to show, not a list thumbnail
 FULLSIZE = re.compile(r'[?&]size=fullsize(&|$)')
 KEPT = 4                                 # photos kept: Kodi reads each again, on its main thread, as it comes up
 KEPT_BYTES = 64 * 1024 * 1024
@@ -99,8 +98,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def relay(self):
         path, ask, query = self.path.partition('?')
-        named = path.endswith('.jpg') and bool(PHOTO.match(path[:-4]))     # see api.thumb_url
-        if named:
+        slide = path.endswith('.jpg') and bool(PHOTO.match(path[:-4]))     # a photo to show, see api.photo_url
+        if slide:
             path = path[:-4]
         if self.headers.get('Host') not in self.server.hosts:   # DNS rebinding
             return self.send_error(403)
@@ -110,18 +109,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.fanart(asset_id, base_url, api_key, bool(person))
         if not ALLOWED.match(path) or not base_url:
             return self.send_error(404)
-        slide = bool(PHOTO.match(path) and SLIDE.search(self.path))
         kept = slide and self.server.kept(self.path)
         if kept:
             return self.send_bytes(*kept)
         headers = {k: self.headers[k] for k in REQUEST_HEADERS if self.headers.get(k)}
         headers['x-api-key'] = api_key
-        req = Request(base_url + path + ask + query, headers=headers, method=self.command)
+        until = time.monotonic() + HOLD if slide else 0
         try:
-            resp = self.fetch(req, time.monotonic() + HOLD if slide else 0)
+            if slide and FULLSIZE.search(self.path) and self.edited(base_url + path[:-len('/thumbnail')], api_key, until):
+                query += '&edited=true'
+            req = Request(base_url + path + ask + query, headers=headers, method=self.command)
+            resp = self.fetch(req, until)
             ctype = resp.headers.get_content_type()
             if whole(resp) and PHOTO.match(path) and FULLSIZE.search(self.path) and \
-                    (ctype in UNDECODABLE or named and ctype not in SNIFFED):
+                    (ctype in UNDECODABLE or slide and ctype not in SNIFFED):
                 kodi.log('proxy: {} is {}, sending its preview'.format(path, ctype))
                 resp.close()
                 req = Request('{}{}?size=preview&edited=true'.format(base_url, path), headers=headers, method=self.command)
@@ -153,6 +154,14 @@ class Handler(BaseHTTPRequestHandler):
                 data = b''.join(keep or [])
                 if data and len(data) == length:
                     self.server.keep(self.path, resp.headers.get('Content-Type') or 'image/jpeg', data)
+
+    def edited(self, asset_url, api_key, until):
+        """Whether the photo was edited in Immich, which then has a full size copy with the edits."""
+        try:
+            with self.fetch(Request(asset_url, headers={'x-api-key': api_key}), until) as resp:
+                return bool(json.loads(resp.read()).get('isEdited'))
+        except (HTTPError, IncompleteRead, ValueError, AttributeError):     # refused, cut short, not JSON, not an object
+            return False
 
     def fetch(self, req, until):
         """Immich's answer, asking again until then while it can't be reached."""
