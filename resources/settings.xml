@@ -232,7 +232,7 @@
           <constraints>
             <minimum>5</minimum>
             <step>5</step>
-            <maximum>120</maximum>
+            <maximum>100</maximum>
           </constraints>
           <control type="slider" format="integer">
             <popup>false</popup>
