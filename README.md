@@ -1,6 +1,6 @@
-<img src="resources/icon.png" alt="Immich for Kodi icon" width="128" align="right">
+<img src="resources/icon.png" alt="Immich Viewer icon" width="128" align="right">
 
-# Immich for Kodi
+# Immich Viewer
 
 View the photos and videos of your self-hosted [Immich](https://immich.app)
 server on Kodi. Browse *On this day*, the timeline, people and pets, places,
@@ -30,7 +30,7 @@ Version 1.0 isn't released yet. To try it:
    <https://kel-mo.github.io/repository.kelmo/>.
 3. *Add-ons → Install from zip file* and pick that zip.
 4. *Install from repository → kel-mo Add-on Repository → Picture add-ons →
-   Immich → Install*.
+   Immich Viewer → Install*.
 
 ## Sign in
 
@@ -38,8 +38,8 @@ Version 1.0 isn't released yet. To try it:
    at least `asset.read`, `asset.view`, `album.read` and `user.read`. Add
    `asset.download` for full resolution photos, `person.read` for people and
    `memory.read` for *On this day*.
-2. Open Immich under *Pictures* in Kodi and choose *Sign in*, or open the
-   add-on settings.
+2. Open Immich Viewer under *Pictures* in Kodi and choose *Sign in*, or open
+   the add-on settings.
 3. Enter your server address and the API key.
 
 ## Slideshow
@@ -62,7 +62,7 @@ iPhone HEIC photos show as previews, unless Immich's administrator turns on
 
 ## Screensaver
 
-Pick Immich under *Settings → Interface → Screensaver*. It shows photos from
+Pick Immich Viewer under *Settings → Interface → Screensaver*. It shows photos from
 *On this day*, favourites, a search, the albums you choose, random albums or the
 whole library. It leaves an open photo or a paused video on the screen.
 

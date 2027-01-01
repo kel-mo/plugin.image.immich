@@ -189,7 +189,7 @@ msgid "Photo tiles"
 msgstr ""
 
 msgctxt "#30304"
-msgid "Shows one of your photos, with the folder's name over it, on Immich's menu. A new photo each day."
+msgid "Shows one of your photos, with the folder's name over it, on the add-on's menu. A new photo each day."
 msgstr ""
 
 msgctxt "#30400"
@@ -283,7 +283,7 @@ msgid "The API key is missing these permissions: {0}"
 msgstr ""
 
 msgctxt "#30626"
-msgid "The Immich service is not running. Restart Kodi and try again."
+msgid "The Immich Viewer service is not running. Restart Kodi and try again."
 msgstr ""
 
 msgctxt "#30627"
