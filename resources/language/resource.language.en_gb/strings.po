@@ -347,7 +347,7 @@ msgid "Immich did not accept the sign-in. Sign in again."
 msgstr ""
 
 msgctxt "#30621"
-msgid "Immich {0} is too old. Version 2.0 or newer is needed."
+msgid "Immich {0} is too old. Version {1} or newer is needed."
 msgstr ""
 
 msgctxt "#30624"

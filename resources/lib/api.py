@@ -14,7 +14,7 @@ import xbmc
 
 from . import kodi, proxy
 
-MIN_SERVER = (2, 0, 0)
+MIN_SERVER = (4, 0, 1)                   # the oldest release Immich still fixes: raise it with each of ours
 TIMEOUT = 30
 PAGE = 1000
 
@@ -284,23 +284,12 @@ def _iso(text):
         return None
 
 
-def _seconds(value):
-    """Immich 3 sends milliseconds; 2.x sent '0:01:02.345'."""
-    if isinstance(value, (int, float)):
-        return int(value // 1000)
-    try:
-        h, m, s = (value or '').split(':')
-        return int(int(h) * 3600 + int(m) * 60 + float(s))
-    except ValueError:
-        return 0
-
-
 def from_bucket(row):
     taken = _iso(row.get('fileCreatedAt'))
     if taken is not None:
         taken += timedelta(hours=row.get('localOffsetHours') or 0)
     return {'id': row['id'], 'image': bool(row.get('isImage')), 'taken': taken,
-            'ratio': row.get('ratio') or 1.0, 'duration': _seconds(row.get('duration')),
+            'ratio': row.get('ratio') or 1.0, 'duration': (row.get('duration') or 0) // 1000,
             'city': row.get('city'), 'country': row.get('country'),
             'live': row.get('livePhotoVideoId'), 'favorite': bool(row.get('isFavorite')),
             'thumbhash': row.get('thumbhash')}
@@ -315,7 +304,7 @@ def from_asset(a):
             width, height = height, width
     return {'id': a['id'], 'image': a.get('type') != 'VIDEO', 'taken': _iso(a.get('localDateTime')),
             'ratio': (width / height) if width and height else 1.0,
-            'duration': _seconds(a.get('duration')), 'city': exif.get('city'),
+            'duration': (a.get('duration') or 0) // 1000, 'city': exif.get('city'),
             'country': exif.get('country'), 'live': a.get('livePhotoVideoId'),
             'favorite': bool(a.get('isFavorite')), 'thumbhash': a.get('thumbhash'),
             'mime': a.get('originalMimeType'), 'width': width, 'height': height}

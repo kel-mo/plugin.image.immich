@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
         if p == '/api/server/version':
-            return self.send(200, {'major': 3, 'minor': 2, 'patch': 2})
+            return self.send(200, {'major': 4, 'minor': 0, 'patch': 1})
         if not self.authed(q):
             return self.send(401, {'message': 'Authentication required'})
         items = ASSETS

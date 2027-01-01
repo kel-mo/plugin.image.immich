@@ -15,7 +15,7 @@ def is_signed_in():
 
 
 def fingerprint(server, api_key):
-    return hashlib.sha256('{}|{}'.format(server, api_key).encode('utf-8')).hexdigest()[:16]
+    return hashlib.sha256('{}|{}|{}'.format(server, api_key, MIN_SERVER).encode('utf-8')).hexdigest()[:16]
 
 
 def verify(server, api_key):
@@ -26,7 +26,7 @@ def verify(server, api_key):
     client = ImmichClient(server, api_key.strip())
     version = client.server_version()
     if version < MIN_SERVER:
-        raise ApiError(kodi.L(30621, '.'.join(map(str, version))))
+        raise ApiError(kodi.L(30621, *('.'.join(map(str, v)) for v in (version, MIN_SERVER))))
     try:
         perms = set((client.key_info() or {}).get('permissions') or [])  # needs no scope
     except AuthError:

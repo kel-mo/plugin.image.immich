@@ -206,7 +206,7 @@ class Harness(unittest.TestCase):
     def test_fake_server_only(self):
         self.assertTrue(xbmcaddon._S.startswith(SCRATCH))
         self.assertEqual((kodi.setting('server_url'), kodi.setting('api_key')), (MOCK, mock_immich.KEY))
-        self.assertEqual(api.ImmichClient().server_version(), (3, 2, 2))
+        self.assertEqual(api.ImmichClient().server_version(), (4, 0, 1))
 
 
 class ReadErrors(unittest.TestCase):
@@ -240,6 +240,22 @@ class Refusals(unittest.TestCase):
                 with self.assertRaises(api.AuthError) as e:
                     api.ImmichClient(BROKEN, 'k').get(path)
                 self.assertEqual(str(e.exception), text)
+
+
+class ServerVersion(unittest.TestCase):
+    def test_old_server_refused(self):
+        with mock.patch.object(api.ImmichClient, 'server_version', lambda self: (3, 4, 3)), \
+                self.assertRaisesRegex(api.ApiError, r'3\.4\.3 .* 4\.0\.1'):
+            signin.verify(MOCK, mock_immich.KEY)
+
+    def test_checked_again_once_the_minimum_moves(self):
+        signin.store(MOCK, mock_immich.KEY, 'Kodi Tester')
+        with mock.patch.object(signin, 'verify') as verify:
+            self.assertTrue(signin.check())
+            verify.assert_not_called()
+            verify.side_effect = api.ApiError('too old')
+            with mock.patch.object(signin, 'MIN_SERVER', (9, 0, 0)):
+                self.assertFalse(signin.check())
 
 
 class CleanUrl(unittest.TestCase):
