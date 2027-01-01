@@ -91,7 +91,14 @@ def action_item(label, action, icon=None, **params):
 
 # ------------------------------------------------------------------ listings
 def root():
-    if not signin.is_signed_in() or not signin.check():
+    ready = signin.is_signed_in()
+    try:
+        if ready and signin.check():
+            kodi.notify(kodi.L(30604, kodi.setting('username')))
+    except ApiError as e:
+        kodi.error(str(e))
+        ready = False
+    if not ready:
         action_item(kodi.L(30002), 'signin')
         action_item(kodi.L(30003), 'settings')
         return end()
@@ -519,7 +526,13 @@ def dispatch(action, params):
     elif not signin.is_signed_in():
         kodi.error(kodi.L(30615))
         end(False)
-    elif action == 'timeline':
+    else:
+        signin.check()
+        browse(action, params)
+
+
+def browse(action, params):
+    if action == 'timeline':
         timeline(ImmichClient(), params.get('year'))
     elif action == 'bucket':
         bucket(ImmichClient(), params)

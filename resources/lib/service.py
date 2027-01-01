@@ -4,7 +4,7 @@ import traceback
 
 import xbmc
 
-from . import kodi, proxy, tiles
+from . import kodi, proxy, signin, tiles
 from .api import ImmichClient, clean_url
 
 TILE_START = 30                          # seconds after start before drawing tiles, so Kodi settles first
@@ -34,7 +34,7 @@ def run():
         while not monitor.waitForAbort(wait):
             wait = TILE_CHECK
             url, key = kodi.fresh_setting('server_url'), kodi.fresh_setting('api_key')
-            if url and key and tiles.due():
+            if url and key and signin.checked(url, key) and tiles.due():
                 try:
                     if not tiles.refresh(ImmichClient(url, key, timeout=TILE_TIMEOUT), monitor):
                         wait = TILE_RETRY

@@ -251,11 +251,34 @@ class ServerVersion(unittest.TestCase):
     def test_checked_again_once_the_minimum_moves(self):
         signin.store(MOCK, mock_immich.KEY, 'Kodi Tester')
         with mock.patch.object(signin, 'verify') as verify:
-            self.assertTrue(signin.check())
+            self.assertFalse(signin.check())
             verify.assert_not_called()
-            verify.side_effect = api.ApiError('too old')
-            with mock.patch.object(signin, 'MIN_SERVER', (9, 0, 0)):
+            verify.return_value = (MOCK, mock_immich.KEY, 'Kodi Tester')
+            with mock.patch.object(signin, 'MIN_SERVER', (4, 1, 0)):
+                self.assertTrue(signin.check())
                 self.assertFalse(signin.check())
+
+    def test_every_way_in_refuses_an_old_server(self):
+        signin.store(MOCK, mock_immich.KEY, 'Kodi Tester')
+        self.addCleanup(signin.store, MOCK, mock_immich.KEY, 'Kodi Tester')
+        kodi.set_setting('key_check', 'from an older version')
+        asked, get = [], api.ImmichClient.request
+        def request(client, method, path, **kw):
+            asked.append(path)
+            return get(client, method, path, **kw)
+        ways = [lambda a=a: plugin.run(['', '1', '?action={}&source=random&id=x'.format(a)])
+                for a in ('root', 'timeline', 'today', 'favourites', 'archive', 'search', 'play', 'video', 'screensaver_albums')]
+        with mock.patch.dict(mock_immich.VERSION, major=3), mock.patch.object(api.ImmichClient, 'request', request), \
+                mock.patch.object(kodi, 'error') as error, mock.patch.object(viewer, 'play') as play:
+            for way in ways:
+                way()
+            self.assertEqual((asked, error.call_count), (['/server/version'] * len(ways), len(ways)))
+            self.assertIn('3.0.1', error.call_args[0][0])
+            from resources.lib import screensaver
+            screensaver.run()
+            self.assertEqual(asked[len(ways):], ['/server/version'])
+            play.assert_not_called()
+        self.assertFalse(signin.checked(MOCK, mock_immich.KEY))             # so the service draws no tiles
 
 
 class CleanUrl(unittest.TestCase):
@@ -1127,9 +1150,14 @@ class Tiles(NoProxy):
                 mock.patch.object(proxy, 'forget_cached_photos', lambda: None), \
                 mock.patch.object(service, 'Monitor', Monitor), mock.patch.object(tiles, 'due', lambda: True), \
                 mock.patch.object(tiles, 'refresh', lambda client, monitor: seen.append(client.timeout) or 1):
-            service.run()
+            with mock.patch.object(signin, 'checked', lambda *a: False):    # a server too old, or not looked at yet
+                service.run()
+            self.assertEqual(seen, [])
+            Monitor.waits = iter([False, True])
+            with mock.patch.object(signin, 'checked', lambda *a: True):
+                service.run()
         self.assertEqual(seen, [service.TILE_TIMEOUT])
-        self.assertEqual(order, ['stop'])
+        self.assertEqual(order, ['stop', 'stop'])
         self.assertLessEqual(service.TILE_TIMEOUT, 4)                 # Kodi kills a service still running after five
 
     def test_off_draws_nothing(self):

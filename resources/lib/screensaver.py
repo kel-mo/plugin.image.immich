@@ -2,8 +2,7 @@
 """Ken Burns screensaver: the slideshow viewer, photos only, until Kodi wakes up."""
 import random
 
-
-from . import kodi, plugin, viewer
+from . import kodi, plugin, signin, viewer
 from .api import ApiError, ImmichClient
 
 SOURCES = ('memories', 'random', 'favourites', 'search', 'albums', 'random_album')
@@ -60,6 +59,7 @@ def next_albums(client, album_id, mixed):
 
 def run():
     try:
+        signin.check()
         client = ImmichClient()
         source = SOURCES[min(max(kodi.setting_int('screensaver_source'), 0), len(SOURCES) - 1)]
         query = kodi.setting('screensaver_query').strip()

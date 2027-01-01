@@ -36,6 +36,8 @@ def make_assets():
 ASSETS = make_assets()
 TRASHED = dict(ASSETS[0], id='dead0000-0000-4000-8000-000000000000')
 ARCHIVED = [dict(ASSETS[1], id='a4c41fed-0000-4000-8000-000000000000')]
+PARTNERS = [dict(ASSETS[n], id='fa47e400-0000-4000-8000-00000000000{}'.format(n), owner='u2') for n in range(3)]
+VERSION = {'major': 4, 'minor': 0, 'patch': 1}
 UNSORTED = '/data/upload/11111111-2222-4333-8444-555555555555/ab/cd'
 TAGS = [{'id': '7a600000-0000-4000-8000-000000000001', 'name': 'Trips', 'value': 'Trips', 'members': ASSETS[10:30]},
         {'id': '7a600000-0000-4000-8000-000000000002', 'name': 'Japan', 'value': 'Trips/Japan', 'members': ASSETS[10:16],
@@ -183,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         p = u.path
         if p == '/api/server/version':
-            return self.send(200, {'major': 4, 'minor': 0, 'patch': 1})
+            return self.send(200, VERSION)
         if not self.authed():
             return self.send(401, {'message': 'Authentication required'})
         items = ASSETS

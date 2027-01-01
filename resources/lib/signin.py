@@ -45,18 +45,16 @@ def store(server, api_key, name):
     kodi.set_setting('key_check', fingerprint(server, api_key))
 
 
+def checked(server, api_key):
+    return kodi.fresh_setting('key_check') == fingerprint(server, api_key)
+
+
 def check():
-    """Verify the settings once after they change; True when they work."""
+    """Verify the settings once after they or MIN_SERVER change; True when that was now, ApiError when they don't work."""
     server, api_key = kodi.setting('server_url'), kodi.setting('api_key')
-    if kodi.setting('key_check') == fingerprint(server, api_key):
-        return True
-    try:
-        result = verify(server, api_key)
-    except ApiError as e:
-        kodi.error(str(e))
+    if checked(server, api_key):
         return False
-    store(*result)
-    kodi.notify(kodi.L(30604, result[2]))
+    store(*verify(server, api_key))
     return True
 
 
