@@ -112,7 +112,7 @@ def root():
     if probe(lambda: client.has_people(), False, True):
         folder(kodi.L(30012), 'people', tiles.art('people'))
     folder(kodi.L(30014), 'places', tiles.art('places'))
-    if probe(lambda: bool(client.search_page(size=1, isFavorite=True, visibility=TIMELINE)[0]), True, True):
+    if probe(lambda: bool(client.timeline_buckets(isFavorite=True)), True, True):
         folder(kodi.L(30021), 'favourites', tiles.art('favourites'), context=slideshow_menu(source='favourites'))
     if probe(lambda: any(a.get('assetCount') for a in client.albums()), True, True):
         folder(kodi.L(30001), 'albums', tiles.art('albums'))
@@ -122,7 +122,7 @@ def root():
         folder(kodi.L(30027), 'tags', tiles.art('tags'))
     if probe(lambda: bool(folder_paths(client)), False, True):
         folder(kodi.L(30028), 'folders', tiles.art('folders'))
-    if probe(lambda: bool(client.search_page(size=1, visibility=ARCHIVE)[0]), False, False):
+    if probe(lambda: bool(client.timeline_buckets(visibility=ARCHIVE)), False, False):
         folder(kodi.L(30029), 'archive', tiles.art('archive'), context=slideshow_menu(source='archive'))
     folder(kodi.L(30022), 'search_menu', tiles.art('search_menu'))
     action_item(kodi.L(30006), 'play', tiles.art('shuffle'), source='random', shuffle='1')
@@ -266,8 +266,7 @@ def tags(client, params):
     if not params.get('cursor'):
         inside = [t for t in client.tags() if (t.get('parentId') or None) == tag_id]
         for t in sorted(inside, key=lambda t: t['name'].lower()):
-            photo = client.tag_fanart_url(t['id'])
-            folder(t['name'], 'tags', art={'thumb': photo, 'icon': photo, 'fanart': photo},
+            folder(t['name'], 'tags', 'DefaultTags.png', art={'fanart': client.tag_fanart_url(t['id'])},
                    context=slideshow_menu(source='tag', tag_id=t['id']), tag_id=t['id'], name=t['name'])
     if not tag_id:
         return end()
@@ -405,8 +404,11 @@ def bucket(client, params):
 
 def searched(client, params, source, **filters):
     """A page of /search/metadata results with a Next page entry."""
-    found, cursor = client.search_page(params.get('cursor'), page_size(), order(), **filters)
-    list_assets(client, found, source, params.get('name'), dict(params, cursor=cursor) if cursor else None)
+    way = params.get('order') or order()            # a cursor only works with the order it was made for
+    found, cursor = client.search_page(params.get('cursor'), page_size(), way, **filters)
+    while cursor and not found:                     # all of them a partner's
+        found, cursor = client.search_page(cursor, page_size(), way, **filters)
+    list_assets(client, found, source, params.get('name'), dict(params, cursor=cursor, order=way) if cursor else None)
 
 
 def album(client, params):
@@ -450,7 +452,7 @@ def source_assets(client, params):
                 found += page
         return found
     if kind == 'favourites':
-        return client.search(order(), isFavorite=True, visibility=TIMELINE)
+        return client.search(order(), own=True, isFavorite=True, visibility=TIMELINE)
     if kind == 'place':
         return client.search(order(), visibility=TIMELINE, **place_filters(params))
     if kind == 'person':
@@ -462,7 +464,7 @@ def source_assets(client, params):
     if kind == 'folder':
         return client.below(params['path'], order())
     if kind == 'archive':
-        return client.search(order(), visibility=ARCHIVE)
+        return client.search(order(), own=True, visibility=ARCHIVE)
     if kind == 'random':
         return client.random()
     return []
@@ -555,8 +557,8 @@ def browse(action, params):
     elif action == 'search':
         search(ImmichClient(), params)
     elif action == 'favourites':
-        searched(ImmichClient(), dict(params, name=kodi.L(30021)), {'source': 'favourites'}, isFavorite=True,
-                 visibility=TIMELINE)
+        searched(ImmichClient(), dict(params, name=kodi.L(30021)), {'source': 'favourites'}, own=True,
+                 isFavorite=True, visibility=TIMELINE)
     elif action == 'videos':
         searched(ImmichClient(), dict(params, name=kodi.L(30025)), {'source': 'videos'}, type='VIDEO', visibility=TIMELINE)
     elif action == 'tags':
@@ -564,7 +566,8 @@ def browse(action, params):
     elif action == 'folders':
         folders(ImmichClient(), params)
     elif action == 'archive':
-        searched(ImmichClient(), dict(params, name=kodi.L(30029)), {'source': 'archive'}, visibility=ARCHIVE)
+        searched(ImmichClient(), dict(params, name=kodi.L(30029)), {'source': 'archive'}, own=True,
+                 visibility=ARCHIVE)
     elif action == 'places':
         places(ImmichClient(), params.get('country'))
     elif action == 'place':

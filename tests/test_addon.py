@@ -1356,7 +1356,7 @@ class Search(NoProxy):
             self.assertNotIn(gone, [a['id'] for a in found])
 
     def test_every_page_once_in_order(self):
-        with mock.patch.object(api.ImmichClient.search_page, '__defaults__', (None, 50, 'desc')):
+        with mock.patch.object(api.ImmichClient.search_page, '__defaults__', (None, 50, 'desc', False)):
             found = [a['id'] for a in self.client.search()]
         self.assertEqual(found, [a['id'] for a in mock_immich.ASSETS])
 
@@ -1462,6 +1462,30 @@ class Browse(NoProxy):
         self.assertEqual([a['id'] for a in plugin.source_assets(self.client, {'source': 'archive'})], archived)
         for kind in ('favourites', 'random', 'videos'):
             self.assertFalse(set(archived) & {a['id'] for a in plugin.source_assets(self.client, {'source': kind})}, kind)
+
+    def test_partners_keep_their_archive_and_favourites(self):
+        partners = {a['id'] for a in mock_immich.PARTNERS}
+        for kind, mine in (('archive', mock_immich.ARCHIVED), ('favourites', mock_immich.FAVOURITES)):
+            call = lambda client, params: plugin.browse(kind, params)
+            with mock.patch.object(plugin, 'page_size', lambda: 2), mock.patch.object(plugin, 'newest_first', lambda: True):
+                seen, folders = [], [(None, {'action': kind})]
+                while folders:
+                    folders, photos, slideshow = self.listing(call, **folders[0][1])
+                    self.assertTrue(photos and slideshow, kind)
+                    seen += photos
+            self.assertEqual(seen, [a['id'] for a in mine], kind)
+            self.assertEqual([a['id'] for a in plugin.source_assets(self.client, {'source': kind})], seen[::-1])
+            self.assertFalse(partners & set(seen))
+        with mock.patch.object(mock_immich, 'ARCHIVED', []):
+            self.assertNotIn('Archive', self.menu())
+
+    def test_next_page_keeps_the_order_it_was_made_for(self):
+        call = lambda client, params: plugin.browse('videos', params)
+        with mock.patch.object(plugin, 'page_size', lambda: 5):
+            first, photos, _ = self.listing(call, action='videos')
+            with mock.patch.object(plugin, 'newest_first', lambda: True):
+                self.assertEqual(self.listing(call, **first[0][1])[1],
+                                 [a['id'] for a in mock_immich.ASSETS[::-1] if a['video']][5:10])
 
     def test_every_menu_opens(self):
         for action in ('videos', 'tags', 'folders', 'archive'):

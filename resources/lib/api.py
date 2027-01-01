@@ -219,10 +219,15 @@ class ImmichClient:
         res = (self.post(path, body) or {}).get('assets') or {}
         return [from_asset(a) for a in res.get('items') or []], res.get('nextCursor')
 
-    def search_page(self, cursor=None, size=PAGE, order='desc', **filters):
-        """One page of /search/metadata results: (assets, the next page's cursor)."""
-        return self._page('/search/metadata', {'filter': search_filter(**filters), 'size': size, 'withExif': True,
-                                               'orderBy': {'field': 'fileCreatedAt', 'direction': order}}, cursor)
+    def search_page(self, cursor=None, size=PAGE, order='desc', own=False, **filters):
+        """One page of /search/metadata results: (assets, the next page's cursor). It covers partners' photos too;
+        own leaves them out, so a page can come up short."""
+        found, cursor = self._page('/search/metadata', {'filter': search_filter(**filters), 'size': size, 'withExif': True,
+                                                        'orderBy': {'field': 'fileCreatedAt', 'direction': order}}, cursor)
+        if own:
+            me = self.me()['id']
+            found = [a for a in found if a['owner'] == me]
+        return found, cursor
 
     def smart_page(self, query, cursor=None, size=100):
         """Immich's AI search by description, best matches first: (assets, the next page's cursor)."""
@@ -329,4 +334,5 @@ def from_asset(a):
             'duration': (a.get('duration') or 0) // 1000, 'city': exif.get('city'),
             'country': exif.get('country'), 'live': a.get('livePhotoVideoId'),
             'favorite': bool(a.get('isFavorite')), 'thumbhash': a.get('thumbhash'),
-            'mime': a.get('originalMimeType'), 'width': width, 'height': height, 'path': a.get('originalPath') or ''}
+            'mime': a.get('originalMimeType'), 'width': width, 'height': height, 'path': a.get('originalPath') or '',
+            'owner': a.get('ownerId')}

@@ -63,7 +63,7 @@ def filtered(body):
     if set(body) - {'filter', 'cursor', 'orderBy', 'size', 'withExif', 'withPeople', 'query'}:
         raise ValueError('deprecated search fields')
     want = {k: next(iter(v.values())) for k, v in body['filter'].items()}
-    items = ARCHIVED if want.get('visibility') == 'archive' else ASSETS if 'trashedAt' in want else [TRASHED] + ASSETS
+    items = PARTNERS + ARCHIVED if want.get('visibility') == 'archive' else ASSETS if 'trashedAt' in want else [TRASHED] + ASSETS
     if 'tagIds' in want:
         items = next((t['members'] for t in TAGS if t['id'] == want['tagIds'][0]), [])
     if 'originalPath' in want:
@@ -77,14 +77,18 @@ def filtered(body):
     if 'type' in want:
         items = [a for a in items if a['video'] == (want['type'] == 'VIDEO')]
     if 'isFavorite' in want:
-        items = [a for a in items if a in FAVOURITES]
+        items = PARTNERS + [a for a in items if a in FAVOURITES]
     return list(reversed(items)) if (body.get('orderBy') or {}).get('direction') == 'asc' else items
 
 
 def paged(items, body):
-    start, size = int(body.get('cursor') or 0), int(body.get('size') or 250)
+    way = (body.get('orderBy') or {}).get('direction') or 'desc'
+    start, made_for = (body.get('cursor') or '0 ' + way).split()
+    if made_for != way:
+        raise ValueError('Cursor is for ordering by fileCreatedAt {}, not {}'.format(made_for, way))
+    start, size = int(start), int(body.get('size') or 250)
     chunk = items[start:start + size]
-    nxt = str(start + size) if start + size < len(items) else None
+    nxt = '{} {}'.format(start + size, way) if start + size < len(items) else None
     dtos = [asset_dto(a) for a in chunk]
     if body.get('withPeople'):
         for dto, a in zip(dtos, chunk):
@@ -113,7 +117,8 @@ def asset_dto(a):
             'width': w, 'height': int(w / a['ratio']), 'isFavorite': a['n'] % 5 == 0,
             'exifInfo': {'city': a['city'], 'country': a['country'],
                          'state': {'Perth': 'Western Australia', 'Hobart': 'Tasmania'}.get(a['city'])},
-            'originalPath': '{}/IMG_{:04d}.jpg'.format(folder_of(a), a['n']), 'thumbhash': None}
+            'originalPath': '{}/IMG_{:04d}.jpg'.format(folder_of(a), a['n']), 'thumbhash': None,
+            'ownerId': a.get('owner', 'u1')}
 
 
 def box(kind, *parts):
@@ -188,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, VERSION)
         if not self.authed():
             return self.send(401, {'message': 'Authentication required'})
-        items = ASSETS
+        items = ARCHIVED if q.get('visibility') == 'archive' else ASSETS
         if q.get('albumId'):
             items = next((al['members'] for al in ALBUMS if al['id'] == q['albumId']), [])
         if q.get('isFavorite') == 'true':
@@ -275,7 +280,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, [asset_dto(a) for a in random.sample(items, min(int(body.get('size') or 250),
                                                                                  len(items)))])
         if u.path == '/api/search/metadata':
-            return self.send(200, paged(filtered(body), body))
+            try:
+                return self.send(200, paged(filtered(body), body))
+            except ValueError as e:
+                return self.send(400, {'message': str(e)})
         if u.path == '/api/search/smart':
             return self.send(200, paged([a for a in filtered(body) if not a['video']], body))
         return self.send(404, {'message': 'Not found'})
