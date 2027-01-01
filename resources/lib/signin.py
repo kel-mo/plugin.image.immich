@@ -87,7 +87,11 @@ def sign_in():
 
 def choose(client):
     """How to sign in: a function that gives an API key, or None when cancelled."""
-    password, oidc = client.sign_ins()
+    try:
+        password, oidc = client.sign_ins()
+    except ApiError as e:                       # Immich may still change this call; a key works without it
+        kodi.log('sign-ins unknown: {}'.format(e))
+        password = oidc = None
     if not password and not oidc:
         return typed_key
     rows = [(by_password, kodi.L(30630), kodi.L(30631))] if password else []
@@ -115,9 +119,13 @@ def by_password(client):
         if not password:
             return None
         try:
-            return client.make_key(email, password, key_name())
-        except AuthError:
+            client.log_in(email, password)
+        except ApiError as e:
+            if e.status not in (400, 401):      # 400: not an email address
+                raise
             kodi.error(kodi.L(30636))
+        else:
+            return client.make_key(key_name())
 
 
 def sign_out():

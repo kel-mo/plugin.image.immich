@@ -2168,9 +2168,9 @@ class SignIn(unittest.TestCase):
         for key in ('server_url', 'api_key', 'username', 'key_check'):
             self.addCleanup(kodi.set_setting, key, kodi.setting(key))
 
-    def sign_in(self, answers, pick=None, device='Kodi (lounge)', **allowed):
+    def sign_in(self, answers, pick=None, device='Kodi (lounge)', server=MOCK, **allowed):
         """(signed in, what was asked and with which options, the choices offered, errors shown)"""
-        asked, offered, errors, answers = [], [], [], [MOCK] + answers
+        asked, offered, errors, answers = [], [], [], [server] + answers
 
         def typed(dialog, heading, default='', **kwargs):
             asked.append((heading, default, kwargs.get('option')))
@@ -2238,6 +2238,48 @@ class SignIn(unittest.TestCase):
     def broken(path):
         if path == '/api-keys':
             raise api.ApiError('no key', 500)
+
+    def test_something_else_wrong_is_not_a_wrong_password(self):
+        for path, status in (('/auth/login', 403), ('/auth/login', None), ('/api-keys', 401)):
+            def post(client, p, body=None, post=api.ImmichClient.post):
+                if p == path:
+                    raise (api.AuthError if status else api.ApiError)('refused', status)
+                return post(client, p, body)
+            with self.subTest(path=path, status=status), mock.patch.object(api.ImmichClient, 'post', post):
+                done, _, _, errors = self.sign_in([mock_immich.EMAIL, mock_immich.PASSWORD], pick=0)
+                self.assertEqual((done, errors), (False, ['refused']))
+
+    def test_not_an_email_address_asks_again(self):
+        done, _, _, errors = self.sign_in(['kodi', 'x', mock_immich.EMAIL, mock_immich.PASSWORD], pick=0)
+        self.assertEqual((done, errors), (True, [kodi.L(30636)]))
+
+    def test_a_key_works_when_the_sign_ins_are_unknown(self):
+        with mock.patch.object(api.ImmichClient, 'sign_ins', side_effect=api.ApiError('gone', 404)):
+            done, _, offered, errors = self.sign_in([mock_immich.KEY])
+        self.assertEqual((done, offered, errors), (True, [], []))
+
+    def test_takes_the_address_it_is_sent_on_to(self):
+        seen = []
+
+        class Redirect(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+
+            def do_GET(self):
+                seen.append((self.command, self.path))
+                self.send_response(301)
+                self.send_header('Location', MOCK + self.path)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            do_POST = do_GET
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        done, _, _, errors = self.sign_in([mock_immich.EMAIL, mock_immich.PASSWORD], pick=0,
+                                          server='http://127.0.0.1:{}'.format(server.server_port))
+        self.assertEqual((done, errors, kodi.setting('server_url')), (True, [], MOCK))
+        self.assertEqual(seen, [('GET', '/api/server/version')])            # the password never goes to the first address
 
     def test_key_name(self):
         for device, name in (('Kodi (lounge)', 'Kodi (lounge)'), ('Lounge', 'Kodi (Lounge)'), ('', 'Kodi')):

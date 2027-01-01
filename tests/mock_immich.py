@@ -285,6 +285,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
         if u.path == '/api/auth/login':
+            if '@' not in body.get('email', ''):
+                return self.send(400, {'message': ['[email] Invalid input']})
             if (body.get('email'), body.get('password')) != (EMAIL, PASSWORD):
                 return self.send(401, {'message': 'Incorrect email or password'})
             SESSIONS.add('session-{}'.format(len(MADE)))

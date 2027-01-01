@@ -82,7 +82,7 @@ class ImmichClient:
     def __init__(self, base_url=None, api_key=None, timeout=TIMEOUT):
         self.base_url = clean_url(base_url if base_url is not None else kodi.setting('server_url'))
         self.api_key = api_key if api_key is not None else kodi.setting('api_key')
-        self.session = None
+        self.session = self.answered = None
         self.timeout = timeout
         self.ssl_ctx = ssl.create_default_context()
 
@@ -119,6 +119,7 @@ class ImmichClient:
         try:
             with urlopen(req, timeout=timeout or self.timeout, context=self.ssl_ctx) as resp:
                 payload = resp.read()
+                self.answered = resp.url
         except HTTPError as e:
             detail = None
             try:
@@ -149,7 +150,12 @@ class ImmichClient:
 
     # ---------------------------------------------------------------- server
     def server_version(self):
-        return parse_version(self.get('/server/version') or {})
+        """Also takes the address the server redirects to, as from http to https: a redirect drops what a POST sends."""
+        version = parse_version(self.get('/server/version') or {})
+        base, api, rest = self.answered.rpartition('/api/')
+        if rest == 'server/version':
+            self.base_url = base
+        return version
 
     def me(self):
         return self.get('/users/me')
@@ -163,9 +169,11 @@ class ImmichClient:
         oauth = config.get('oauth') or {}
         return (config.get('passwordLogin') or {}).get('enabled'), (oauth.get('buttonText') or 'OAuth') if oauth.get('enabled') else None
 
-    def make_key(self, email, password, name):
-        """Signs in just long enough to make an API key that can only read; the password goes no further."""
+    def log_in(self, email, password):
         self.session = self.post('/auth/login', {'email': email, 'password': password})['accessToken']
+
+    def make_key(self, name):
+        """An API key that can only read, in exchange for the session."""
         try:
             return self.post('/api-keys', {'name': name, 'permissions': SCOPES})['secret']
         finally:
