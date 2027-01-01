@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.image.immich" name="Immich" version="0.3.25" provider-name="kel-mo">
+<addon id="plugin.image.immich" name="Immich" version="0.3.26" provider-name="kel-mo">
   <requires>
     <import addon="xbmc.python" version="3.1.1"/>
   </requires>
@@ -16,7 +16,10 @@
     <license>GPL-2.0-or-later</license>
     <source>https://github.com/kel-mo/plugin.image.immich</source>
     <website>https://immich.app</website>
-    <news>v0.3.25
+    <news>v0.3.26
+- Sign in with your email and password. Kodi makes its own API key with them and doesn't keep the password
+- If you sign in to Immich another way, such as with Google, make an API key in a browser as before
+v0.3.25
 - Needs Immich 4.0.1 or newer. Update your Immich server first
 - New menus: Videos, Tags, Folders and Archive, each shown when it has something in it
 - Tags and Folders need two more permissions on the API key: tag.read and folder.read
@@ -34,10 +37,7 @@ v0.3.22
 v0.3.21
 - Moving photo clips are off unless you turn on "Play moving photo clips" in the Slideshow settings
 - In the Kodi picture viewer with Full resolution, Ultra HDR photos can show in HDR on a future Kodi with HDR photo support
-- In the Kodi picture viewer with Full resolution, AVIF photos come as their preview, as some Kodi builds can't show AVIF
-v0.3.20
-- The screensaver starts from a random one of the chosen albums, instead of always the same one
-- With Random album, the screensaver moves on to another album when one ends, instead of repeating it</news>
+- In the Kodi picture viewer with Full resolution, AVIF photos come as their preview, as some Kodi builds can't show AVIF</news>
     <assets>
       <icon>resources/icon.png</icon>
       <fanart>resources/fanart.jpg</fanart>
