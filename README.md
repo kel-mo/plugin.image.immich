@@ -1,6 +1,6 @@
-<img src="resources/icon.png" alt="Immich for Kodi icon" width="128" align="right">
+<img src="resources/icon.png" alt="Immich icon" width="128" align="right">
 
-# Immich for Kodi
+# Immich
 
 View the photos and videos of your self-hosted [Immich](https://immich.app)
 server on Kodi. Browse *On this day*, the timeline, people and pets, places,
