@@ -302,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
     def portrait(self, person_id, base_url, api_key):
         """Of their recent photos, the newest with the fewest people, so a group shot doesn't stand in for all.
         Looked up only when Kodi shows the person's fanart: a lookup each in the listing is too slow."""
-        body = {'personIds': [person_id], 'type': 'IMAGE', 'visibility': 'timeline', 'size': PORTRAITS,
+        body = {'filter': api.search_filter(personIds=[person_id], type='IMAGE', visibility='timeline'), 'size': PORTRAITS,
                 'withPeople': True}
         req = Request(base_url + '/api/search/metadata', data=json.dumps(body).encode(), method='POST',
                       headers={'x-api-key': api_key, 'Content-Type': 'application/json'})
@@ -447,15 +447,3 @@ def forget_cached_photos():
         kodi.jsonrpc('Textures.RemoveTexture', textureid=t['textureid'])
     if photos:
         kodi.log('proxy: forgot {} cached photos'.format(len(photos)))
-
-
-def forget_keyed_textures():
-    """Drop cached images from before the proxy; their addresses carry the API key."""
-    found = kodi.jsonrpc('Textures.GetTextures', properties=['url'],
-                         filter={'and': [{'field': 'url', 'operator': 'contains', 'value': '/api/'},
-                                         {'field': 'url', 'operator': 'contains', 'value': '|x-api-key='}]})
-    textures = (found or {}).get('textures') or []
-    for t in textures:
-        kodi.jsonrpc('Textures.RemoveTexture', textureid=t['textureid'])
-    if textures:
-        kodi.log('proxy: forgot {} cached images with the API key'.format(len(textures)))

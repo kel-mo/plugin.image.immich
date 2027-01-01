@@ -197,29 +197,32 @@ class ImmichClient:
         out = [((m.get('data') or {}).get('year'), [from_asset(a) for a in m.get('assets') or []]) for m in found]
         return sorted((m for m in out if m[0] and m[1]), key=lambda m: -m[0])
 
-    def search_page(self, page=1, size=PAGE, order='desc', **filters):
-        """One page of /search/metadata results: (assets, more pages follow)."""
-        body = dict(filters, page=page, size=size, order=order, withExif=True)
-        res = (self.post('/search/metadata', body) or {}).get('assets') or {}
-        return [from_asset(a) for a in res.get('items') or []], bool(res.get('nextPage'))
+    def _page(self, path, body, cursor):
+        if cursor:
+            body['cursor'] = cursor
+        res = (self.post(path, body) or {}).get('assets') or {}
+        return [from_asset(a) for a in res.get('items') or []], res.get('nextCursor')
 
-    def smart_page(self, query, page=1, size=100):
-        """Immich's AI search by description, best matches first: (assets, more pages follow)."""
-        body = {'query': query, 'page': page, 'size': size, 'withExif': True, 'visibility': 'timeline'}
-        res = (self.post('/search/smart', body) or {}).get('assets') or {}
-        return [from_asset(a) for a in res.get('items') or []], bool(res.get('nextPage'))
+    def search_page(self, cursor=None, size=PAGE, order='desc', **filters):
+        """One page of /search/metadata results: (assets, the next page's cursor)."""
+        return self._page('/search/metadata', {'filter': search_filter(**filters), 'size': size, 'withExif': True,
+                                               'orderBy': {'field': 'fileCreatedAt', 'direction': order}}, cursor)
+
+    def smart_page(self, query, cursor=None, size=100):
+        """Immich's AI search by description, best matches first: (assets, the next page's cursor)."""
+        return self._page('/search/smart', {'filter': search_filter(visibility='timeline'), 'size': size, 'withExif': True,
+                                            'query': query}, cursor)
 
     def search(self, order='desc', **filters):
         """All assets matching /search/metadata filters."""
-        out, page, more = [], 1, True
-        while more:
-            found, more = self.search_page(page, order=order, **filters)
+        out, cursor = self.search_page(order=order, **filters)
+        while cursor:
+            found, cursor = self.search_page(cursor, order=order, **filters)
             out += found
-            page += 1
         return out
 
     def random(self, size=250, **filters):
-        body = dict(filters, size=size, withExif=True, visibility='timeline')   # skips live-photo clips, archive
+        body = {'filter': search_filter(visibility='timeline', **filters), 'size': size, 'withExif': True}   # skips live-photo clips, archive
         return [from_asset(a) for a in self.post('/search/random', body) or []]
 
     # ------------------------------------------------------------------ media
@@ -260,8 +263,10 @@ class ImmichClient:
         """A moving photo's own clip, slowed down by the proxy."""
         return proxy_address() + '/clip/' + asset_id
 
-    def original_url(self, asset_id):
-        return self.media_url('/assets/{}/original'.format(asset_id))
+
+def search_filter(**filters):
+    """Immich's search filter: any of the ids, else an exact match. It finds trashed photos too unless told not to."""
+    return dict({k: {'any' if k.endswith('Ids') else 'eq': v} for k, v in filters.items()}, trashedAt={'eq': None})
 
 
 def _filters(filters):
@@ -298,10 +303,6 @@ def from_bucket(row):
 def from_asset(a):
     exif = a.get('exifInfo') or {}
     width, height = a.get('width'), a.get('height')
-    if not (a.get('isEdited') and width and height):    # exif has the size from before the edit
-        width, height = exif.get('exifImageWidth') or width, exif.get('exifImageHeight') or height
-        if exif.get('orientation') in ('5', '6', '7', '8', 5, 6, 7, 8):
-            width, height = height, width
     return {'id': a['id'], 'image': a.get('type') != 'VIDEO', 'taken': _iso(a.get('localDateTime')),
             'ratio': (width / height) if width and height else 1.0,
             'duration': (a.get('duration') or 0) // 1000, 'city': exif.get('city'),

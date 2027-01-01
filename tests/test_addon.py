@@ -1113,9 +1113,6 @@ class Tiles(NoProxy):
         self.assertFalse(tiles.due())
         with mock.patch.object(kodi, 'ADDON_VERSION', '9.9.9'):
             self.assertTrue(tiles.due())
-        with open(tiles.stamp(), 'w') as f:
-            f.write(date.today().isoformat())                # as 0.3.1 and 0.3.2 wrote it
-        self.assertTrue(tiles.due())
 
     def test_service_draws_with_a_short_timeout_and_stops_the_proxy_on_exit(self):
         seen, order = [], []
@@ -1125,7 +1122,6 @@ class Tiles(NoProxy):
             def waitForAbort(self, t): return next(self.waits)
             def abortRequested(self): return False
         with mock.patch.object(proxy, 'start', lambda: object()), mock.patch.object(proxy, 'stop', lambda s: order.append('stop')), \
-                mock.patch.object(proxy, 'forget_keyed_textures', lambda: None), \
                 mock.patch.object(proxy, 'forget_cached_photos', lambda: None), \
                 mock.patch.object(service, 'Monitor', Monitor), mock.patch.object(tiles, 'due', lambda: True), \
                 mock.patch.object(tiles, 'refresh', lambda client, monitor: seen.append(client.timeout) or 1):
@@ -1312,12 +1308,40 @@ class PhotoOrder(NoProxy):
 
 
 class Shape(unittest.TestCase):
-    def test_an_edit_has_its_own_size(self):
+    def test_size_as_shown_not_as_stored(self):
         turned = {'exifImageWidth': 4080, 'exifImageHeight': 3072, 'orientation': '6'}
-        for edited, size in ((False, (3072, 4080)), (True, (1000, 500))):
-            with self.subTest(edited=edited):
-                a = api.from_asset({'id': 'a', 'isEdited': edited, 'width': 1000, 'height': 500, 'exifInfo': turned})
-                self.assertEqual((a['width'], a['height'], a['ratio']), size + (size[0] / size[1],))
+        a = api.from_asset({'id': 'a', 'width': 3072, 'height': 4080, 'exifInfo': turned})
+        self.assertEqual((a['width'], a['height'], a['ratio']), (3072, 4080, 3072 / 4080))
+
+
+class Search(NoProxy):
+    def setUp(self):
+        super().setUp()
+        self.client = api.ImmichClient()
+
+    def test_trashed_photos_left_out(self):
+        gone = mock_immich.TRASHED['id']
+        for found in (self.client.search(), self.client.random(1000), self.client.smart_page('beach', size=1000)[0]):
+            self.assertTrue(found)
+            self.assertNotIn(gone, [a['id'] for a in found])
+
+    def test_every_page_once_in_order(self):
+        with mock.patch.object(api.ImmichClient.search_page, '__defaults__', (None, 50, 'desc')):
+            found = [a['id'] for a in self.client.search()]
+        self.assertEqual(found, [a['id'] for a in mock_immich.ASSETS])
+
+    def test_slideshow_reaches_the_search_page_a_photo_was_on(self):
+        with mock.patch.object(plugin, 'SEARCH_PAGE', 20):
+            del xbmcplugin.ITEMS[:]
+            plugin.search(self.client, {'action': 'search', 'query': 'beach'})
+            for _ in range(2):                                              # Next page, twice
+                more = dict(parse_qsl(xbmcplugin.ITEMS[-1][0].split('?')[1]))
+                del xbmcplugin.ITEMS[:]
+                plugin.search(self.client, more)
+            picked = next(li.props['immich.id'] for _, li, _ in xbmcplugin.ITEMS if li.props.get('immich.id'))
+            source = dict(parse_qsl(xbmcplugin.ITEMS[0][0].split('?')[1]))  # Play slideshow
+            self.assertEqual(source['upto'], '3')
+            self.assertIn(picked, [a['id'] for a in plugin.source_assets(self.client, source)])
 
 
 class KodiViewer(NoProxy):

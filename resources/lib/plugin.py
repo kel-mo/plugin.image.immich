@@ -101,7 +101,7 @@ def root():
     if probe(lambda: client.has_people(), False, True):
         folder(kodi.L(30012), 'people', tiles.art('people'))
     folder(kodi.L(30014), 'places', tiles.art('places'))
-    if probe(lambda: bool(client.search_page(1, 1, isFavorite=True, visibility=TIMELINE)[0]), True, True):
+    if probe(lambda: bool(client.search_page(size=1, isFavorite=True, visibility=TIMELINE)[0]), True, True):
         folder(kodi.L(30021), 'favourites', tiles.art('favourites'), context=slideshow_menu(source='favourites'))
     if probe(lambda: any(a.get('assetCount') for a in client.albums()), True, True):
         folder(kodi.L(30001), 'albums', tiles.art('albums'))
@@ -284,8 +284,8 @@ def new_search(window=None):
 
 def search(client, params):
     page = int(params.get('page') or 1)
-    found, has_more = client.smart_page(params['query'], page, SEARCH_PAGE)
-    more = dict(params, page=page + 1) if has_more else None
+    found, cursor = client.smart_page(params['query'], params.get('cursor'), SEARCH_PAGE)
+    more = dict(params, page=page + 1, cursor=cursor) if cursor else None
     list_assets(client, found, {'source': 'search', 'query': params['query'], 'upto': page}, params['query'], more)
 
 
@@ -341,9 +341,8 @@ def bucket(client, params):
 
 def searched(client, params, source, **filters):
     """A page of /search/metadata results with a Next page entry."""
-    page = int(params.get('page') or 1)          # a page number stays right if the page size changes
-    found, has_more = client.search_page(page, page_size(), order(), **filters)
-    list_assets(client, found, source, params.get('name'), dict(params, page=page + 1) if has_more else None)
+    found, cursor = client.search_page(params.get('cursor'), page_size(), order(), **filters)
+    list_assets(client, found, source, params.get('name'), dict(params, cursor=cursor) if cursor else None)
 
 
 def album(client, params):
@@ -380,8 +379,12 @@ def source_assets(client, params):
         return [a for y, found in in_order(client.memories(date.today()))
                 if not params.get('year') or str(y) == params['year'] for a in found]
     if kind == 'search':
-        last = max(2, int(params.get('upto') or 1))    # reach the page a photo was picked from
-        return [a for page in range(1, last + 1) for a in client.smart_page(params['query'], page, SEARCH_PAGE)[0]]
+        found, cursor = client.smart_page(params['query'], size=SEARCH_PAGE)
+        for _ in range(1, max(2, int(params.get('upto') or 1))):       # reach the page a photo was picked from
+            if cursor:
+                page, cursor = client.smart_page(params['query'], cursor, SEARCH_PAGE)
+                found += page
+        return found
     if kind == 'favourites':
         return client.search(order(), isFavorite=True, visibility=TIMELINE)
     if kind == 'place':

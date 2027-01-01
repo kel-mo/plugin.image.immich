@@ -61,7 +61,7 @@ def anything(client):
 
 def latest(client):
     """Photos from the most recent day in the timeline."""
-    found = [a for a in client.search_page(1, 50, visibility='timeline')[0] if a.get('image') and a.get('taken')]
+    found = [a for a in client.search_page(size=50, visibility='timeline')[0] if a.get('image') and a.get('taken')]
     newest = max((a['taken'].date() for a in found), default=None)
     return [a for a in found if a['taken'].date() == newest]
 
@@ -76,7 +76,7 @@ def album(client):
 def person(client):
     """Photos of the first person Immich lists."""
     people = client.people()
-    return client.search_page(1, 50, personIds=[people[0]['id']])[0] if people else []
+    return client.search_page(size=50, personIds=[people[0]['id']])[0] if people else []
 
 
 def places(client):

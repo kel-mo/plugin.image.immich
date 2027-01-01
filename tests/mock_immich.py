@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tiny fake Immich server for offline tests: python3 tests/mock_immich.py [port]
 
-API key "test-key"; login kodi@example.com / secret. Images are generated PNGs, videos a test clip.
+API key "test-key". Images are generated PNGs, videos a test clip.
 """
 import hashlib
 import json
@@ -34,6 +34,7 @@ def make_assets():
 
 
 ASSETS = make_assets()
+TRASHED = dict(ASSETS[0], id='dead0000-0000-4000-8000-000000000000')
 BY_ID = {a['id']: a for a in ASSETS}
 ALBUMS = [{'id': 'album-1', 'albumName': 'Holidays', 'members': ASSETS[0:40]},
           {'id': 'album-2', 'albumName': 'Garden', 'members': ASSETS[40:52]},
@@ -45,30 +46,33 @@ FAVOURITES = [a for a in ASSETS if a['n'] % 5 == 0]
 
 
 def filtered(body):
-    items = ASSETS
-    if body.get('albumIds'):
-        items = next((al['members'] for al in ALBUMS if al['id'] == body['albumIds'][0]), [])
-    if body.get('personIds'):
-        items = next((p['members'] for p in PEOPLE if p['id'] == body['personIds'][0]), [])
-    if body.get('city'):
-        items = [a for a in items if a['city'] == body['city']]
-    if body.get('type') == 'IMAGE':
+    """As Immich's search filter does: trashed photos come along unless left out."""
+    if set(body) - {'filter', 'cursor', 'orderBy', 'size', 'withExif', 'withPeople', 'query'}:
+        raise ValueError('deprecated search fields')
+    want = {k: next(iter(v.values())) for k, v in body['filter'].items()}
+    items = ASSETS if 'trashedAt' in want else [TRASHED] + ASSETS
+    if 'albumIds' in want:
+        items = next((al['members'] for al in ALBUMS if al['id'] == want['albumIds'][0]), [])
+    if 'personIds' in want:
+        items = next((p['members'] for p in PEOPLE if p['id'] == want['personIds'][0]), [])
+    if 'city' in want:
+        items = [a for a in items if a['city'] == want['city']]
+    if want.get('type') == 'IMAGE':
         items = [a for a in items if not a['video']]
-    if body.get('isFavorite'):
+    if 'isFavorite' in want:
         items = [a for a in items if a in FAVOURITES]
-    return list(reversed(items)) if body.get('order') == 'asc' else items
+    return list(reversed(items)) if (body.get('orderBy') or {}).get('direction') == 'asc' else items
 
 
 def paged(items, body):
-    page, size = int(body.get('page') or 1), int(body.get('size') or 250)
-    chunk = items[(page - 1) * size:page * size]
-    nxt = str(page + 1) if page * size < len(items) else None
+    start, size = int(body.get('cursor') or 0), int(body.get('size') or 250)
+    chunk = items[start:start + size]
+    nxt = str(start + size) if start + size < len(items) else None
     dtos = [asset_dto(a) for a in chunk]
     if body.get('withPeople'):
         for dto, a in zip(dtos, chunk):
             dto['people'] = [{'id': p['id'], 'name': p['name']} for p in PEOPLE if a in p['members']]
-    return {'assets': {'items': dtos, 'nextPage': nxt, 'count': len(chunk),
-                       'total': len(items)}}
+    return {'assets': {'items': dtos, 'nextCursor': nxt, 'count': len(chunk)}}
 
 
 def bucket_key(a):
@@ -156,8 +160,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def authed(self, q):
-        return self.headers.get('x-api-key') == KEY or q.get('apiKey') == KEY
+    def authed(self):
+        return self.headers.get('x-api-key') == KEY
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -165,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         if p == '/api/server/version':
             return self.send(200, {'major': 4, 'minor': 0, 'patch': 1})
-        if not self.authed(q):
+        if not self.authed():
             return self.send(401, {'message': 'Authentication required'})
         items = ASSETS
         if q.get('albumId'):
@@ -241,17 +245,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
-        if u.path == '/api/auth/login':
-            if body.get('email') == 'kodi@example.com' and body.get('password') == 'secret':
-                return self.send(201, {'accessToken': 'session-token', 'name': 'Kodi Tester'})
-            return self.send(401, {'message': 'Incorrect email or password'})
-        if u.path == '/api/api-keys':
-            if self.headers.get('Authorization') != 'Bearer session-token':
-                return self.send(401, {'message': 'Authentication required'})
-            return self.send(201, {'secret': KEY, 'apiKey': {'id': 'k1', 'name': body.get('name')}})
-        if u.path == '/api/auth/logout':
-            return self.send(200, {'successful': True})
-        if not self.authed({}):
+        if not self.authed():
             return self.send(401, {'message': 'Authentication required'})
         if u.path == '/api/search/random':
             items = filtered(body)
@@ -260,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/api/search/metadata':
             return self.send(200, paged(filtered(body), body))
         if u.path == '/api/search/smart':
-            return self.send(200, paged([a for a in ASSETS if not a['video']], body))
+            return self.send(200, paged([a for a in filtered(body) if not a['video']], body))
         return self.send(404, {'message': 'Not found'})
 
 

@@ -29,7 +29,6 @@ def run():
         return
     monitor = Monitor(server)
     try:
-        proxy.forget_keyed_textures()
         proxy.forget_cached_photos()
         wait = TILE_START
         while not monitor.waitForAbort(wait):
