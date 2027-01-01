@@ -2,7 +2,9 @@
 """plugin:// router and directory listings."""
 import json
 import os
+import posixpath
 import random
+import re
 import traceback
 from datetime import date, datetime
 from urllib.parse import parse_qsl, urlencode
@@ -20,7 +22,9 @@ SEARCH_PAGE = 100                        # matches get weaker further down
 RECENT = 10
 PROBE_TIMEOUT = 5                        # root menu checks; the lists themselves wait longer
 TIMELINE = 'timeline'                    # leaves out archived photos and live-photo clips
+ARCHIVE = 'archive'
 NO_COUNTRY = '-'                         # empty values drop out of plugin URLs
+UNSORTED = re.compile(r'/upload/[0-9a-f-]{36}/[0-9a-f]{2}/[0-9a-f]{2}$')   # Immich's own folders, without a storage template
 
 
 def url_for(action, **params):
@@ -105,6 +109,14 @@ def root():
         folder(kodi.L(30021), 'favourites', tiles.art('favourites'), context=slideshow_menu(source='favourites'))
     if probe(lambda: any(a.get('assetCount') for a in client.albums()), True, True):
         folder(kodi.L(30001), 'albums', tiles.art('albums'))
+    if probe(lambda: bool(client.search_page(size=1, type='VIDEO', visibility=TIMELINE)[0]), True, True):
+        folder(kodi.L(30025), 'videos', tiles.art('videos'))
+    if probe(lambda: bool(client.tags()), False, True):
+        folder(kodi.L(30027), 'tags', tiles.art('tags'))
+    if probe(lambda: bool(folder_paths(client)), False, True):
+        folder(kodi.L(30028), 'folders', tiles.art('folders'))
+    if probe(lambda: bool(client.search_page(size=1, visibility=ARCHIVE)[0]), False, False):
+        folder(kodi.L(30029), 'archive', tiles.art('archive'), context=slideshow_menu(source='archive'))
     folder(kodi.L(30022), 'search_menu', tiles.art('search_menu'))
     action_item(kodi.L(30006), 'play', tiles.art('shuffle'), source='random', shuffle='1')
     action_item(kodi.L(30003), 'settings')
@@ -241,6 +253,45 @@ def places(client, country=None):
     end()
 
 
+def tags(client, params):
+    """The tags inside a tag, then the photos with it or any of those."""
+    tag_id = params.get('tag_id')
+    if not params.get('cursor'):
+        inside = [t for t in client.tags() if (t.get('parentId') or None) == tag_id]
+        for t in sorted(inside, key=lambda t: t['name'].lower()):
+            photo = client.tag_fanart_url(t['id'])
+            folder(t['name'], 'tags', art={'thumb': photo, 'icon': photo, 'fanart': photo},
+                   context=slideshow_menu(source='tag', tag_id=t['id']), tag_id=t['id'], name=t['name'])
+    if not tag_id:
+        return end()
+    searched(client, params, {'source': 'tag', 'tag_id': tag_id}, tagIds=[tag_id], visibility=TIMELINE)
+
+
+def folder_paths(client):
+    return [p for p in client.folder_paths() if p.startswith('/') and not UNSORTED.search(p)]
+
+
+def folders(client, params):
+    """The folders inside a folder, then its own photos; folders with nothing but one folder in them are skipped."""
+    paths = folder_paths(client)
+    path = params.get('path') or (posixpath.commonpath(paths) if paths else '/')
+    if not params.get('offset'):
+        base, inside = path.rstrip('/') + '/', {}
+        for p in paths:
+            if p.startswith(base):
+                inside.setdefault(p[len(base):].split('/')[0], []).append(p)
+        for name in sorted(inside, key=str.lower):
+            below = posixpath.commonpath(inside[name])
+            folder(below[len(base):], 'folders', 'DefaultFolder.png', context=slideshow_menu(source='folder', path=below),
+                   path=below, name=posixpath.basename(below))
+    if path not in paths:
+        xbmcplugin.setPluginCategory(HANDLE, params.get('name') or kodi.L(30028))
+        return end()
+    found = client.folder(path)
+    found.sort(key=lambda a: a['taken'] or datetime.min, reverse=newest_first())
+    sliced(client, dict(params, path=path), {'source': 'folder', 'path': path}, found)
+
+
 def memories(client, year=None):
     found = today_memories(client)
     if year:
@@ -311,7 +362,8 @@ def list_assets(client, assets, source, category=None, more=None, play=True):
     xbmcplugin.setContent(HANDLE, 'images')
     if category:
         xbmcplugin.setPluginCategory(HANDLE, category)
-    if assets and play:
+    videos = kodi.setting_bool('videos')                # off: the slideshow leaves them out
+    if play and any(a['image'] or videos for a in assets):
         action_item(kodi.L(30004), 'play', **source)
     own_viewer = kodi.setting_bool('viewer')
     size = 'fullsize' if not own_viewer and kodi.setting_bool('full_resolution') and client.can_download() else 'preview'
@@ -319,7 +371,8 @@ def list_assets(client, assets, source, category=None, more=None, play=True):
         path = url_for('play', start=asset['id'], autoplay='0', shuffle='0', **source) \
             if own_viewer and asset['image'] else None
         li, url = items.asset_item(client, asset, path, size)
-        li.addContextMenuItems([(kodi.L(30004), run_plugin('play', start=asset['id'], shuffle='0', **source))])
+        if asset['image'] or videos:
+            li.addContextMenuItems([(kodi.L(30004), run_plugin('play', start=asset['id'], shuffle='0', **source))])
         xbmcplugin.addDirectoryItem(HANDLE, path or url, li, isFolder=False)
     if more:
         more = dict(more)
@@ -329,14 +382,18 @@ def list_assets(client, assets, source, category=None, more=None, play=True):
     end()
 
 
-def bucket(client, params):
+def sliced(client, params, source, found):
+    """A page of photos Immich sends all at once, with a Next page entry."""
     size, offset = page_size(), int(params.get('offset') or 0)
-    found = client.timeline_bucket(params['bucket'], order=order())
     more = None
     if offset + size < len(found):
         more = dict(params, offset=offset + size)
-    list_assets(client, found[offset:offset + size], {'source': 'bucket', 'bucket': params['bucket']},
-                params.get('name'), more)
+    list_assets(client, found[offset:offset + size], source, params.get('name'), more)
+
+
+def bucket(client, params):
+    sliced(client, params, {'source': 'bucket', 'bucket': params['bucket']},
+           client.timeline_bucket(params['bucket'], order=order()))
 
 
 def searched(client, params, source, **filters):
@@ -391,6 +448,14 @@ def source_assets(client, params):
         return client.search(order(), visibility=TIMELINE, **place_filters(params))
     if kind == 'person':
         return client.search(order(), personIds=[params['person_id']], visibility=TIMELINE)
+    if kind == 'videos':
+        return client.search(order(), type='VIDEO', visibility=TIMELINE)
+    if kind == 'tag':
+        return client.search(order(), tagIds=[params['tag_id']], visibility=TIMELINE)
+    if kind == 'folder':
+        return client.below(params['path'], order())
+    if kind == 'archive':
+        return client.search(order(), visibility=ARCHIVE)
     if kind == 'random':
         return client.random()
     return []
@@ -479,6 +544,14 @@ def dispatch(action, params):
     elif action == 'favourites':
         searched(ImmichClient(), dict(params, name=kodi.L(30021)), {'source': 'favourites'}, isFavorite=True,
                  visibility=TIMELINE)
+    elif action == 'videos':
+        searched(ImmichClient(), dict(params, name=kodi.L(30025)), {'source': 'videos'}, type='VIDEO', visibility=TIMELINE)
+    elif action == 'tags':
+        tags(ImmichClient(), params)
+    elif action == 'folders':
+        folders(ImmichClient(), params)
+    elif action == 'archive':
+        searched(ImmichClient(), dict(params, name=kodi.L(30029)), {'source': 'archive'}, visibility=ARCHIVE)
     elif action == 'places':
         places(ImmichClient(), params.get('country'))
     elif action == 'place':

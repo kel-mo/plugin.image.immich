@@ -10,7 +10,7 @@
   <extension point="xbmc.ui.screensaver" library="screensaver.py"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">View your Immich photos and videos in Kodi</summary>
-    <description lang="en_GB">Browse the timeline, On this day, people and pets, places, albums and favourites of a self-hosted Immich server, or search by description. Watch them as a slideshow that crossfades and slowly pans and zooms across each photo, with photo details at the press of Info. View only: nothing is changed on the server. Menu tiles and photo backgrounds need Pillow in Kodi's Python; without it the plain photos are shown.</description>
+    <description lang="en_GB">Browse the timeline, On this day, people and pets, places, albums, favourites, videos, tags, folders and archive of a self-hosted Immich server, or search by description. Watch them as a slideshow that crossfades and slowly pans and zooms across each photo, with photo details at the press of Info. View only: nothing is changed on the server. Menu tiles and photo backgrounds need Pillow in Kodi's Python; without it the plain photos are shown.</description>
     <disclaimer lang="en_GB">Requires an Immich server that you own or have an account on. Not affiliated with the Immich project.</disclaimer>
     <platform>all</platform>
     <license>GPL-2.0-or-later</license>

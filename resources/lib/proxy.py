@@ -30,8 +30,8 @@ PHOTO = re.compile(r'/api/assets/([0-9a-f-]+)/thumbnail$')
 TIMEOUT = 4                              # per socket wait: a relay under way ends inside Kodi's five-second wait at exit
 CHUNK = 64 * 1024
 _done_lock = threading.Lock()
-PORTRAITS = 50                           # recent photos a person's fanart is picked from
-FANART = re.compile(r'/fanart/(person/)?([0-9a-f-]+)$')     # a preview composed to 16:9, see backdrop.py
+PORTRAITS = 50                           # recent photos a person's or tag's fanart is picked from
+FANART = re.compile(r'/fanart/(?:(person|tag)/)?([0-9a-f-]+)$')     # a preview composed to 16:9, see backdrop.py
 CLIP = re.compile(r'/clip/([0-9a-f-]+)$')         # a moving photo's clip, slowed down, see retime()
 CLIP_SPEED = 0.6                         # moving photos' clips last a second or two, too quick to follow
 CLIP_MAX = 64 * 1024 * 1024
@@ -135,8 +135,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes('text/plain', (' '.join(self.server.sending) + '\n').encode())
         base_url, api_key = self.server.upstream
         if FANART.match(path) and base_url:
-            person, asset_id = FANART.match(path).groups()
-            return self.fanart(asset_id, base_url, api_key, bool(person))
+            kind, asset_id = FANART.match(path).groups()
+            return self.fanart(asset_id, base_url, api_key, kind)
         if CLIP.match(path) and base_url:
             return self.clip(CLIP.match(path).group(1), base_url, api_key)
         if not ALLOWED.match(path) or not base_url:
@@ -251,11 +251,11 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         return True
 
-    def fanart(self, asset_id, base_url, api_key, person=False):
-        """The asset's preview, or a photo of a person, composed to fit the screen."""
+    def fanart(self, asset_id, base_url, api_key, kind=None):
+        """The asset's preview, or a photo of a person or with a tag, composed to fit the screen."""
         try:
-            if person:
-                asset_id = self.portrait(asset_id, base_url, api_key)
+            if kind:
+                asset_id = self.portrait(kind, asset_id, base_url, api_key)
             req = Request('{}/api/assets/{}/thumbnail?size=preview&edited=true'.format(base_url, asset_id),
                           headers={'x-api-key': api_key})
             with urlopen(req, timeout=TIMEOUT, context=self.server.ssl_ctx) as resp:
@@ -299,10 +299,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.clips.popitem(last=False)
         self.send_bytes(*found)
 
-    def portrait(self, person_id, base_url, api_key):
-        """Of their recent photos, the newest with the fewest people, so a group shot doesn't stand in for all.
-        Looked up only when Kodi shows the person's fanart: a lookup each in the listing is too slow."""
-        body = {'filter': api.search_filter(personIds=[person_id], type='IMAGE', visibility='timeline'), 'size': PORTRAITS,
+    def portrait(self, kind, kind_id, base_url, api_key):
+        """Of a person's or tag's recent photos, the newest with the fewest people, so a group shot doesn't stand in
+        for all. Looked up only when Kodi shows the fanart: a lookup each in the listing is too slow."""
+        body = {'filter': api.search_filter(**{kind + 'Ids': [kind_id]}, type='IMAGE', visibility='timeline'), 'size': PORTRAITS,
                 'withPeople': True}
         req = Request(base_url + '/api/search/metadata', data=json.dumps(body).encode(), method='POST',
                       headers={'x-api-key': api_key, 'Content-Type': 'application/json'})

@@ -110,8 +110,24 @@ msgctxt "#30024"
 msgid "Describe what you are looking for"
 msgstr ""
 
+msgctxt "#30025"
+msgid "Videos"
+msgstr ""
+
 msgctxt "#30026"
 msgid "Shuffle"
+msgstr ""
+
+msgctxt "#30027"
+msgid "Tags"
+msgstr ""
+
+msgctxt "#30028"
+msgid "Folders"
+msgstr ""
+
+msgctxt "#30029"
+msgid "Archive"
 msgstr ""
 
 # Settings 30100-30599
@@ -133,7 +149,7 @@ msgid "API key"
 msgstr ""
 
 msgctxt "#30106"
-msgid "Make one in Immich under Account settings > API keys. It needs at least asset.read, asset.view, album.read and user.read; person.read adds people, memory.read adds On this day and asset.download allows full resolution."
+msgid "Make one in Immich under Account settings > API keys. It needs at least asset.read, asset.view, album.read and user.read; person.read adds people, memory.read adds On this day, tag.read adds tags, folder.read adds folders and asset.download allows full resolution."
 msgstr ""
 
 msgctxt "#30107"

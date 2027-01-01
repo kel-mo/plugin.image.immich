@@ -191,6 +191,22 @@ class ImmichClient:
         """One asset per city, carrying the city, state and country."""
         return self.get('/search/cities') or []
 
+    def tags(self):
+        return self.get('/tags') or []
+
+    def folder_paths(self):
+        """Every folder on the server holding the user's timeline photos."""
+        return self.get('/view/folder/unique-paths') or []
+
+    def folder(self, path):
+        """The photos right in a folder."""
+        return [from_asset(a) for a in self.get('/view/folder?' + urlencode({'path': path})) or []]
+
+    def below(self, path, order='desc'):
+        """The photos in a folder and the folders in it."""
+        found = self.search(order, originalPath=path + '/', visibility='timeline')      # ignores case and accents
+        return [a for a in found if a['path'].startswith(path + '/')]
+
     def memories(self, day):
         """Immich's "on this day" memories for a date: [(year, assets)], newest first."""
         found = self.get('/memories', **{'for': day.isoformat(), 'type': 'on_this_day'}) or []
@@ -256,6 +272,9 @@ class ImmichClient:
         """A recent photo of them, composed to fit the screen by the proxy."""
         return proxy_address() + '/fanart/person/' + person_id
 
+    def tag_fanart_url(self, tag_id):
+        return proxy_address() + '/fanart/tag/' + tag_id
+
     def video_url(self, asset_id):
         return self.media_url('/assets/{}/video/playback'.format(asset_id))
 
@@ -265,8 +284,10 @@ class ImmichClient:
 
 
 def search_filter(**filters):
-    """Immich's search filter: any of the ids, else an exact match. It finds trashed photos too unless told not to."""
-    return dict({k: {'any' if k.endswith('Ids') else 'eq': v} for k, v in filters.items()}, trashedAt={'eq': None})
+    """Immich's search filter: any of the ids, the start of a path, else an exact match.
+    It finds trashed photos too unless told not to."""
+    how = lambda k: 'any' if k.endswith('Ids') else 'startsWith' if k == 'originalPath' else 'eq'
+    return dict({k: {how(k): v} for k, v in filters.items()}, trashedAt={'eq': None})
 
 
 def _filters(filters):
@@ -308,4 +329,4 @@ def from_asset(a):
             'duration': (a.get('duration') or 0) // 1000, 'city': exif.get('city'),
             'country': exif.get('country'), 'live': a.get('livePhotoVideoId'),
             'favorite': bool(a.get('isFavorite')), 'thumbhash': a.get('thumbhash'),
-            'mime': a.get('originalMimeType'), 'width': width, 'height': height}
+            'mime': a.get('originalMimeType'), 'width': width, 'height': height, 'path': a.get('originalPath') or ''}

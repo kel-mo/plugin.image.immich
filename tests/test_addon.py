@@ -328,6 +328,8 @@ class Proxy(unittest.TestCase):
                 got = resp.read()
         with urlopen(f'{self.base}/fanart/{alone["id"]}', timeout=10) as resp:
             self.assertEqual(got, resp.read())
+        with urlopen(f'{self.base}/fanart/tag/{mock_immich.TAGS[2]["id"]}', timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
         with self.assertRaises(HTTPError) as got:
             urlopen(f'{self.base}/fanart/person/0000', timeout=10)          # nobody, so no photo
         self.assertEqual(got.exception.code, 502)
@@ -1342,6 +1344,104 @@ class Search(NoProxy):
             source = dict(parse_qsl(xbmcplugin.ITEMS[0][0].split('?')[1]))  # Play slideshow
             self.assertEqual(source['upto'], '3')
             self.assertIn(picked, [a['id'] for a in plugin.source_assets(self.client, source)])
+
+
+class Browse(NoProxy):
+    """Videos, tags, folders and the archive."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = api.ImmichClient()
+
+    def listing(self, call, **params):
+        """(label, parameters) of the folders, ids of the photos, whether a slideshow is offered."""
+        del xbmcplugin.ITEMS[:]
+        call(self.client, params)
+        rows = [(li, dict(parse_qsl(url.partition('?')[2])), is_folder) for url, li, is_folder in xbmcplugin.ITEMS]
+        return ([(li.label, p) for li, p, is_folder in rows if is_folder],
+                [li.props['immich.id'] for li, _, _ in rows if li.props.get('immich.id')],
+                any(li.label == kodi.L(30004) for li, _, _ in rows))
+
+    def menu(self, tags=api.ImmichClient.tags, **refused):
+        del xbmcplugin.ITEMS[:]
+        with mock.patch.object(signin, 'is_signed_in', lambda: True), mock.patch.object(signin, 'check', lambda: True), \
+                mock.patch.multiple(api.ImmichClient, tags=tags, **refused):
+            plugin.root()
+        return [li.label for _, li, _ in xbmcplugin.ITEMS]
+
+    def test_menu_has_them_when_there_is_something(self):
+        found = self.menu()
+        self.assertEqual(found[found.index('Albums') + 1:found.index('Search')], ['Videos', 'Tags', 'Folders', 'Archive'])
+
+    def test_menu_leaves_out_what_the_key_may_not_read(self):
+        def refuse(client):
+            raise api.AuthError('Missing required permission', 403)
+        found = self.menu(tags=refuse, folder_paths=refuse)
+        self.assertNotIn('Tags', found)
+        self.assertNotIn('Folders', found)
+        self.assertIn('Archive', found)
+
+    def test_videos_play_as_a_slideshow_only_with_videos_on(self):
+        call = lambda client, params: plugin.searched(client, params, {'source': 'videos'}, type='VIDEO', visibility='timeline')
+        videos = [a['id'] for a in mock_immich.ASSETS[::-1] if a['video']]
+        self.assertEqual(self.listing(call), ([], videos, True))
+        self.assertTrue(all(li.ctx for _, li, _ in xbmcplugin.ITEMS if li.props.get('immich.id')))
+        with mock.patch.dict(xbmcaddon.SETTINGS, {'videos': 'false'}):
+            self.assertEqual(self.listing(call), ([], videos, False))
+            self.assertFalse(any(li.ctx for _, li, _ in xbmcplugin.ITEMS))
+
+    def test_tags_nest(self):
+        trips, japan, birds = mock_immich.TAGS
+        folders, photos, _ = self.listing(plugin.tags)
+        self.assertEqual(([label for label, _ in folders], photos), (['birds', 'Trips'], []))
+        folders, photos, slideshow = self.listing(plugin.tags, **folders[1][1])
+        self.assertEqual(([label for label, _ in folders], slideshow), (['Japan'], True))
+        self.assertEqual(photos, [a['id'] for a in trips['members'][::-1]])
+        with mock.patch.dict(xbmcaddon.SETTINGS, {'page_size': '100'}), \
+                mock.patch.dict(trips, members=mock_immich.ASSETS[:130]):
+            folders, photos, _ = self.listing(plugin.tags, action='tags', tag_id=trips['id'])
+            self.assertEqual([label for label, _ in folders], ['Japan', 'Next page'])
+            folders, photos, _ = self.listing(plugin.tags, **folders[1][1])
+            self.assertEqual((folders, len(photos)), ([], 30))              # the tags inside aren't listed again
+
+    def test_folders_skip_to_where_they_branch(self):
+        folders, photos, _ = self.listing(plugin.folders)
+        years = sorted({a['taken'].strftime('%Y') for a in mock_immich.ASSETS})
+        self.assertEqual(([label for label, _ in folders], photos), (years, []))    # not data, library, admin, nor upload
+        folders, photos, _ = self.listing(plugin.folders, **folders[-1][1])
+        self.assertEqual((folders[-1][0], photos), ('09', []))
+        folders, photos, slideshow = self.listing(plugin.folders, **folders[-1][1])
+        self.assertEqual((folders, slideshow), ([], True))
+        self.assertEqual(photos, [a['id'] for a in mock_immich.ASSETS[::-1]
+                                  if mock_immich.folder_of(a) == '/data/library/admin/2026/09'])
+
+    def test_a_chain_of_folders_is_one_step(self):
+        paths = ['/mnt/nas/photos/2024', '/mnt/nas/photos/2025', '/data/library/admin/2026', 'upload/old']
+        with mock.patch.object(self.client, 'folder_paths', lambda: paths):
+            self.assertEqual([label for label, _ in self.listing(plugin.folders)[0]], ['data/library/admin/2026', 'mnt/nas/photos'])
+        with mock.patch.object(self.client, 'folder_paths', lambda: []):
+            self.assertEqual(self.listing(plugin.folders), ([], [], False))
+
+    def test_folder_slideshow_takes_the_folders_inside_but_no_lookalikes(self):
+        made = [{'id': i, 'type': 'IMAGE', 'originalPath': '/data/{}/a.jpg'.format(p)}
+                for i, p in (('1', 'Trips/2024'), ('2', 'trips/2024'), ('3', 'Trips'))]
+        with mock.patch.object(self.client, 'post', lambda path, body: {'assets': {'items': made, 'nextCursor': None}}):
+            found = plugin.source_assets(self.client, {'source': 'folder', 'path': '/data/Trips'})
+        self.assertEqual([a['id'] for a in found], ['1', '3'])
+
+    def test_archive_only_in_its_own_menu(self):
+        archived = [a['id'] for a in mock_immich.ARCHIVED]
+        self.assertEqual([a['id'] for a in plugin.source_assets(self.client, {'source': 'archive'})], archived)
+        for kind in ('favourites', 'random', 'videos'):
+            self.assertFalse(set(archived) & {a['id'] for a in plugin.source_assets(self.client, {'source': kind})}, kind)
+
+    def test_every_menu_opens(self):
+        for action in ('videos', 'tags', 'folders', 'archive'):
+            del xbmcplugin.ITEMS[:]
+            xbmcplugin.META.clear()
+            with mock.patch.object(plugin, 'HANDLE', 1):
+                plugin.dispatch(action, {'action': action})
+            self.assertTrue(xbmcplugin.ITEMS and xbmcplugin.META['end'], action)
 
 
 class KodiViewer(NoProxy):

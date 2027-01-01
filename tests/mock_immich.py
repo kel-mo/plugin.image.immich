@@ -35,6 +35,17 @@ def make_assets():
 
 ASSETS = make_assets()
 TRASHED = dict(ASSETS[0], id='dead0000-0000-4000-8000-000000000000')
+ARCHIVED = [dict(ASSETS[1], id='a4c41fed-0000-4000-8000-000000000000')]
+UNSORTED = '/data/upload/11111111-2222-4333-8444-555555555555/ab/cd'
+TAGS = [{'id': '7a600000-0000-4000-8000-000000000001', 'name': 'Trips', 'value': 'Trips', 'members': ASSETS[10:30]},
+        {'id': '7a600000-0000-4000-8000-000000000002', 'name': 'Japan', 'value': 'Trips/Japan', 'members': ASSETS[10:16],
+         'parentId': '7a600000-0000-4000-8000-000000000001'},
+        {'id': '7a600000-0000-4000-8000-000000000003', 'name': 'birds', 'value': 'birds', 'members': ASSETS[50:52]}]
+
+
+def folder_of(a):
+    """As a storage template sorts them, by year and month, but for a few it hasn't moved."""
+    return UNSORTED if a['n'] % 50 == 49 else '/data/library/admin/{:%Y/%m}'.format(a['taken'])
 BY_ID = {a['id']: a for a in ASSETS}
 ALBUMS = [{'id': 'album-1', 'albumName': 'Holidays', 'members': ASSETS[0:40]},
           {'id': 'album-2', 'albumName': 'Garden', 'members': ASSETS[40:52]},
@@ -50,15 +61,19 @@ def filtered(body):
     if set(body) - {'filter', 'cursor', 'orderBy', 'size', 'withExif', 'withPeople', 'query'}:
         raise ValueError('deprecated search fields')
     want = {k: next(iter(v.values())) for k, v in body['filter'].items()}
-    items = ASSETS if 'trashedAt' in want else [TRASHED] + ASSETS
+    items = ARCHIVED if want.get('visibility') == 'archive' else ASSETS if 'trashedAt' in want else [TRASHED] + ASSETS
+    if 'tagIds' in want:
+        items = next((t['members'] for t in TAGS if t['id'] == want['tagIds'][0]), [])
+    if 'originalPath' in want:
+        items = [a for a in items if (folder_of(a) + '/').lower().startswith(want['originalPath'].lower())]
     if 'albumIds' in want:
         items = next((al['members'] for al in ALBUMS if al['id'] == want['albumIds'][0]), [])
     if 'personIds' in want:
         items = next((p['members'] for p in PEOPLE if p['id'] == want['personIds'][0]), [])
     if 'city' in want:
         items = [a for a in items if a['city'] == want['city']]
-    if want.get('type') == 'IMAGE':
-        items = [a for a in items if not a['video']]
+    if 'type' in want:
+        items = [a for a in items if a['video'] == (want['type'] == 'VIDEO')]
     if 'isFavorite' in want:
         items = [a for a in items if a in FAVOURITES]
     return list(reversed(items)) if (body.get('orderBy') or {}).get('direction') == 'asc' else items
@@ -96,7 +111,7 @@ def asset_dto(a):
             'width': w, 'height': int(w / a['ratio']), 'isFavorite': a['n'] % 5 == 0,
             'exifInfo': {'city': a['city'], 'country': a['country'],
                          'state': {'Perth': 'Western Australia', 'Hobart': 'Tasmania'}.get(a['city'])},
-            'thumbhash': None}
+            'originalPath': '{}/IMG_{:04d}.jpg'.format(folder_of(a), a['n']), 'thumbhash': None}
 
 
 def box(kind, *parts):
@@ -198,6 +213,12 @@ class Handler(BaseHTTPRequestHandler):
         if p == '/api/people':
             return self.send(200, {'people': [{k: v for k, v in pe.items() if k != 'members'} for pe in PEOPLE],
                                    'total': len(PEOPLE), 'hidden': 0, 'hasNextPage': False})
+        if p == '/api/tags':
+            return self.send(200, [{k: v for k, v in t.items() if k != 'members'} for t in TAGS])
+        if p == '/api/view/folder/unique-paths':
+            return self.send(200, sorted({folder_of(a) for a in ASSETS}))
+        if p == '/api/view/folder':
+            return self.send(200, [asset_dto(a) for a in ASSETS[::-1] if folder_of(a) == q['path']])
         if p == '/api/search/cities':
             seen = {}
             for a in ASSETS:
