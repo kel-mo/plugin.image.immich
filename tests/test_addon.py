@@ -1222,6 +1222,28 @@ def close(a, b):
     return max(abs(x - y) for x, y in zip(a, b)) <= 3
 
 
+class NewSearch(unittest.TestCase):
+    def ask(self, term, shown=kodi.ADDON_ID, window=None):
+        xbmcgui.ANSWERS['input'] = [term]
+        xbmc.BUILTINS.clear()
+        with mock.patch.object(xbmc, 'getInfoLabel', return_value=shown), \
+                mock.patch.object(kodi, 'read_json', return_value=[]), mock.patch.object(kodi, 'write_json'):
+            plugin.new_search(window)
+        return xbmc.BUILTINS
+
+    def test_item_updates_the_window(self):
+        self.assertEqual([b.split('(')[0] for b in self.ask('beach')], ['Container.Update'])
+        self.assertIn('query=beach', xbmc.BUILTINS[0])
+
+    def test_favourite_opens_the_window(self):
+        self.assertEqual([b.split('(')[0] for b in self.ask('beach', '')], ['RunPlugin'])
+        self.assertIn('window=pictures', xbmc.BUILTINS[0])
+        self.assertEqual([b.split(',')[0] for b in self.ask('beach', '', 'pictures')], ['ActivateWindow(pictures'])
+
+    def test_cancel_does_nothing(self):
+        self.assertEqual(self.ask(''), [])
+
+
 class PhotoOrder(NoProxy):
     """Photos run oldest first unless the setting says newest first; search stays best match first."""
 

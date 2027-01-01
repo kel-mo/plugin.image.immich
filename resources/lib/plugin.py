@@ -268,13 +268,18 @@ def search_menu():
     end()
 
 
-def new_search():
+def new_search(window=None):
+    if not window and xbmc.getInfoLabel('Container.PluginName') != kodi.ADDON_ID:
+        # a favourite: Kodi opens no window until this script ends, so ask in a new one
+        return xbmc.executebuiltin(run_plugin('new_search', window='pictures'))
     query = xbmcgui.Dialog().input(kodi.L(30024)).strip()
     if not query:
         return
     kodi.write_json(kodi.profile_file('searches.json'),
                     ([query] + [q for q in recent_searches() if q.lower() != query.lower()])[:RECENT])
-    xbmc.executebuiltin('Container.Update({})'.format(url_for('search', query=query)))
+    results = url_for('search', query=query)
+    xbmc.executebuiltin('ActivateWindow({},{},return)'.format(window, results) if window
+                        else 'Container.Update({})'.format(results))
 
 
 def search(client, params):
@@ -465,7 +470,7 @@ def dispatch(action, params):
     elif action == 'search_menu':
         search_menu()
     elif action == 'new_search':
-        new_search()
+        new_search(params.get('window'))
     elif action == 'search':
         search(ImmichClient(), params)
     elif action == 'favourites':
