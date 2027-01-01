@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Ken Burns screensaver: the slideshow viewer, photos only, until Kodi wakes up."""
+"""The screensaver: the slideshow viewer, photos only, until Kodi wakes up."""
 import random
 
 from . import kodi, plugin, signin, viewer

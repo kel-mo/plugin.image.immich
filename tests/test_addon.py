@@ -2034,9 +2034,10 @@ class Screensaver(NoProxy):
         window = make_viewer([])
         window.screensaver = True
         window.getControl = lambda i: Recorder()
-        with mock.patch.object(kodi, 'setting_bool', lambda k: False):
-            window.setup()
-        self.assertTrue(window.kenburns)                    # always on in the screensaver
+        for on in ('kenburns', 'screensaver_kenburns'):     # pan and zoom has its own setting
+            with mock.patch.object(kodi, 'setting_bool', lambda k: k == on):
+                window.setup()
+            self.assertEqual(window.kenburns, on == 'screensaver_kenburns')
         window.handle(2)                                    # any key wakes it
         self.assertTrue(window.closed)
         window.closed = False

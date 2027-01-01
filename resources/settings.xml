@@ -239,6 +239,11 @@
             <formatlabel>30202</formatlabel>
           </control>
         </setting>
+        <setting id="screensaver_kenburns" type="boolean" label="30205" help="30206">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="screensaver_albums" type="string" label="" help="">
           <level>4</level>
           <default></default>

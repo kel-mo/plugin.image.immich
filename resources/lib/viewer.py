@@ -130,7 +130,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
     def setup(self):
         self.stay = max(kodi.setting_int('screensaver_time' if self.screensaver else 'slide_time'), 2)
         self.fade = max(int(kodi.setting_number('fade_time') * 1000), 200)
-        self.kenburns = kodi.setting_bool('kenburns') or self.screensaver
+        self.kenburns = kodi.setting_bool('screensaver_kenburns' if self.screensaver else 'kenburns')
         self.zoom = min(max(kodi.setting_int('zoom'), 100), 110)
         sample = SUPERSAMPLE if kodi.setting_bool('smooth_zoom') else 1.0   # needs Kodi with mipmapped textures
         self.scale = self.zoom / 100.0 * sample if self.kenburns else 1.0   # how far photo controls outsize the screen

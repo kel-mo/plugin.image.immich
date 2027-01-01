@@ -305,7 +305,7 @@ msgid "Favourites"
 msgstr ""
 
 msgctxt "#30405"
-msgid "Ken Burns is always on in the screensaver. When there are no photos to show, random ones are used instead."
+msgid "When there are no photos to show, random ones are used instead."
 msgstr ""
 
 msgctxt "#30406"
