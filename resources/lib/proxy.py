@@ -10,7 +10,7 @@ import struct
 import threading
 import time
 from collections import OrderedDict
-from http.client import IncompleteRead
+from http.client import HTTPException, IncompleteRead
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -24,6 +24,7 @@ TRIES = 10
 PROPERTY = '{}.proxy'.format(kodi.ADDON_ID)   # Home window property holding the port
 DONE = '{}.done'.format(kodi.ADDON_ID)       # Home window property: photos fully sent, as id:size@time
 FAILED = '{}.failed'.format(kodi.ADDON_ID)   # Home window property: photos that failed, as id:size@time:why
+SENDING = '/sending'                     # path answering with the photos on their way, as id:size
 DONE_KEEP = 8
 PHOTO = re.compile(r'/api/assets/([0-9a-f-]+)/thumbnail$')
 TIMEOUT = 4                              # per socket wait: a relay under way ends inside Kodi's five-second wait at exit
@@ -56,6 +57,19 @@ def address():
     return 'http://127.0.0.1:{}'.format(port) if port else None
 
 
+def sending():
+    """Photos on their way to Kodi, as id:size. Not a window property: setting one waits for Kodi's GUI, which may
+    itself be waiting for the photo."""
+    base = address()
+    if not base:
+        return []
+    try:
+        with urlopen(base + SENDING, timeout=1) as resp:
+            return resp.read().decode().split()
+    except (OSError, HTTPException):
+        return []
+
+
 class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != 'nt'   # on Windows it lets a second server share the port
     upstream = ('', '')                     # (base_url, api_key)
@@ -70,6 +84,7 @@ class Server(ThreadingHTTPServer):
         self.clips_lock = threading.Lock()
         self.photos = OrderedDict()             # request path -> (content type, bytes), the newest last
         self.photos_lock = threading.Lock()
+        self.sending = []                       # photos on their way, once per request
 
     def keep(self, path, ctype, data):
         with self.photos_lock:
@@ -100,7 +115,14 @@ class Handler(BaseHTTPRequestHandler):
         self.relay()
 
     def do_GET(self):
-        self.relay()
+        name = viewed(self.path)
+        if not name:
+            return self.relay()
+        self.server.sending.append(name)
+        try:
+            self.relay()
+        finally:
+            self.server.sending.remove(name)
 
     def relay(self):
         path, ask, query = self.path.partition('?')
@@ -109,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
             path = path[:-4]
         if self.headers.get('Host') not in self.server.hosts:   # DNS rebinding
             return self.send_error(403)
+        if path == SENDING:
+            return self.send_bytes('text/plain', (' '.join(self.server.sending) + '\n').encode())
         base_url, api_key = self.server.upstream
         if FANART.match(path) and base_url:
             person, asset_id = FANART.match(path).groups()
@@ -138,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
         except (URLError, socket.timeout, OSError) as e:
             kodi.log('proxy: {} failed: {}'.format(path, e))
             if not self.send_kept(path):
-                announce(path, self.path, 'away')
+                announce(self.path, 'away')
                 self.send_error(502)
             return
         why = failure(resp.status)
@@ -146,7 +170,7 @@ class Handler(BaseHTTPRequestHandler):
             resp.close()
             return
         if why:
-            announce(path, self.path, why)
+            announce(self.path, why)
         keep = [] if self.command == 'GET' and whole(resp) and PHOTO.match(path) and VIEWED.search(self.path) else None
         with resp:
             self.send_response(resp.status)
@@ -171,10 +195,10 @@ class Handler(BaseHTTPRequestHandler):
                                 keep = None
                 except (IncompleteRead, OSError):
                     if reading and resp.status in (200, 206):
-                        announce(path, self.path, 'cut')
+                        announce(self.path, 'cut')
                     return                      # Kodi hangs up when it seeks, or the server drops out
                 if resp.status in (200, 206):
-                    announce(path, self.path)
+                    announce(self.path)
                 if keep is not None and not api.aborting():
                     self.server.keep(self.path, resp.headers.get('Content-Type'), b''.join(keep))
 
@@ -197,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         kodi.log('proxy: {} sent from its copy'.format(path))
         ctype, data = found
         if self.send_bytes(ctype or 'image/jpeg', data) and self.command == 'GET':
-            announce(path, self.path)
+            announce(self.path)
         return True
 
     def send_bytes(self, ctype, data):
@@ -362,13 +386,20 @@ def failure(status):
     return 'error' if status >= 500 else 'gone'
 
 
-def announce(path, full, why=None):
-    """Tell the viewer a photo has been sent in full, so it can fade it in, or why it couldn't be."""
-    found = PHOTO.match(path)
-    if not found or not VIEWED.search(full):
-        return
+def viewed(full):
+    """The id:size of a photo asked for to show, or None for anything else."""
+    found = VIEWED.search(full) and PHOTO.match(full.partition('?')[0][:-4])
+    if not found:
+        return None
     size = re.search(r'[?&]size=([a-z]+)', full)
-    name = '{}:{}'.format(found.group(1), size.group(1) if size else 'thumbnail')
+    return '{}:{}'.format(found.group(1), size.group(1) if size else 'thumbnail')
+
+
+def announce(full, why=None):
+    """Tell the viewer a photo has been sent in full, so it can fade it in, or why it couldn't be."""
+    name = viewed(full)
+    if not name:
+        return
     prop, entry = (FAILED, '{}@{:.3f}:{}'.format(name, time.time(), why)) if why else \
         (DONE, '{}@{:.3f}'.format(name, time.time()))
     with _done_lock:

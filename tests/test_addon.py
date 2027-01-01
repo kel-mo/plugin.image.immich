@@ -153,9 +153,9 @@ def png_alpha(path):
     return rows
 
 
-def make_viewer(assets):
+def make_viewer(assets, **kwargs):
     return viewer.Viewer('script-immich-viewer.xml', ROOT, 'default', '1080i',
-                         client=api.ImmichClient(), assets=assets, start=0, autoplay=True)
+                         client=api.ImmichClient(), assets=assets, start=0, autoplay=True, **kwargs)
 
 
 class Music(xbmc.Player):
@@ -346,6 +346,26 @@ class Proxy(unittest.TestCase):
             resp.read()
         time.sleep(0.2)
         self.assertEqual(self.done(since), [f'{self.asset}:fullsize'])
+
+    def test_photo_on_its_way_until_sent(self):
+        seen, relay = [], proxy.Handler.relay
+
+        def watched(handler):
+            if proxy.viewed(handler.path):
+                seen.extend(proxy.sending())
+            relay(handler)
+        with mock.patch.object(proxy.Handler, 'relay', watched), \
+                urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize', timeout=10) as resp:
+            resp.read()
+        time.sleep(0.2)
+        self.assertEqual((seen, proxy.sending()), ([f'{self.asset}:fullsize'], []))
+        with urlopen(self.base + proxy.SENDING, timeout=10) as resp:
+            self.assertEqual(resp.read(), b'\n')
+
+    def test_no_window_call_before_a_photo_is_sent(self):       # Kodi's own viewer waits for the photo with its GUI locked
+        with mock.patch.object(proxy, 'announce'), mock.patch.object(proxy.xbmcgui, 'Window', side_effect=AssertionError), \
+                urlopen(f'{self.base}/api/assets/{self.asset}/thumbnail.jpg?size=fullsize', timeout=10) as resp:
+            self.assertTrue(resp.read())
 
     def failures(self, since):
         entries = [e.rpartition('@') for e in xbmcgui.Window(10000).getProperty(proxy.FAILED).split()]
@@ -1369,7 +1389,8 @@ class Loading(NoProxy):
         now = time.time()
         self.assertFalse(window.ready(1, now))
         self.announce(token, now)
-        self.assertTrue(window.ready(1, now))
+        self.assertFalse(window.ready(1, now))      # Kodi may still be decoding it
+        self.assertTrue(window.ready(1, now + viewer.DECODE_WAIT))
 
     def test_old_announcement_ignored(self):
         window = self.viewer()
@@ -1383,6 +1404,22 @@ class Loading(NoProxy):
         self.announce('', 0)
         window.prepare(1, 1)
         self.assertTrue(window.ready(1, time.time() + viewer.LOAD_WAIT + 1))
+
+    def test_a_slow_photo_is_waited_for(self):
+        window = self.viewer()
+        self.announce('', 0)
+        window.prepare(1, 1)
+        name = f"{window.assets[1]['id']}:fullsize"
+        with mock.patch.object(proxy, 'sending', return_value=[name]):
+            self.assertFalse(window.ready(1, time.time() + 600))
+
+    def test_the_screensaver_has_its_own_time(self):
+        for screensaver, stay in ((False, 5), (True, 15)):
+            window = make_viewer(api.ImmichClient().search_page(size=5)[0], screensaver=screensaver)
+            window.getControl = lambda i: Recorder()
+            with mock.patch.object(kodi, 'setting_int', {'slide_time': 5, 'screensaver_time': 15, 'zoom': 105}.get):
+                window.setup()
+            self.assertEqual(window.stay, stay)
 
     def test_slideshow_holds_until_loaded(self):
         window = self.viewer()

@@ -226,6 +226,19 @@
           </dependencies>
           <control type="toggle"/>
         </setting>
+        <setting id="screensaver_time" type="integer" label="30201" help="">
+          <level>0</level>
+          <default>15</default>
+          <constraints>
+            <minimum>5</minimum>
+            <step>5</step>
+            <maximum>120</maximum>
+          </constraints>
+          <control type="slider" format="integer">
+            <popup>false</popup>
+            <formatlabel>30202</formatlabel>
+          </control>
+        </setting>
         <setting id="screensaver_albums" type="string" label="" help="">
           <level>4</level>
           <default></default>

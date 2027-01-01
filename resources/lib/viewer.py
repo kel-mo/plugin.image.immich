@@ -20,7 +20,7 @@ SCREEN = 1920 / 1080
 FILL_SLACK = 0.1                         # how far from 16:9 a photo may be and still fill the screen; others sit on the backdrop
 PAN_WIDE = 2.4                           # panoramas this wide pan across the screen instead
 PAN_SPEED = 0.015                        # screen widths a second
-LOAD_WAIT = 10                           # seconds a photo stays up waiting for the next to arrive
+LOAD_WAIT = 10                           # seconds a photo stays up when the next isn't on its way
 RETRY = 3                                # seconds between tries at a photo the proxy couldn't send
 TRIES = {'gone': 1, 'error': 2, 'cut': 3}   # failures before a photo is left behind; 'away' is never the photo's
 AWAY_NOTICE = 60                         # seconds Immich may be away before the viewer says so
@@ -128,7 +128,7 @@ class Viewer(xbmcgui.WindowXMLDialog):
 
     # ---------------------------------------------------------------- setup
     def setup(self):
-        self.stay = max(kodi.setting_int('slide_time'), 2)
+        self.stay = max(kodi.setting_int('screensaver_time' if self.screensaver else 'slide_time'), 2)
         self.fade = max(int(kodi.setting_number('fade_time') * 1000), 200)
         self.kenburns = kodi.setting_bool('kenburns') or self.screensaver
         self.zoom = min(max(kodi.setting_int('zoom'), 100), 110)
@@ -242,17 +242,27 @@ class Viewer(xbmcgui.WindowXMLDialog):
         return self.raws[asset['id']]
 
     def ready(self, layer, now):
-        """Whether the photo prepared in layer has arrived, or has been waited on long enough."""
+        """Whether the photo prepared in layer has arrived and been decoded, or isn't on its way."""
         name, since = self.waiting.get(layer, (None, 0))
-        return name is None or now - since >= LOAD_WAIT or self.arrived(name, since)
+        if name is None:
+            return True
+        at = self.arrived(name, since)
+        if at:
+            return now - at >= DECODE_WAIT
+        if now - since < LOAD_WAIT:
+            return False
+        if name in proxy.sending():
+            self.next_at = now + 1                  # ask again then
+            return False
+        return not self.arrived(name, since)        # it may have come just now
 
     def arrived(self, name, since):
-        """Whether the proxy has sent this photo since then."""
+        """When the proxy sent this photo, if since then."""
         for entry in xbmcgui.Window(10000).getProperty(proxy.DONE).split():
             done, _, at = entry.rpartition('@')
             if done == name and float(at) >= since - 1:
-                return True
-        return False
+                return float(at)
+        return None
 
     def failed(self, name, since):
         """Why the proxy couldn't send this photo since then, or None."""
