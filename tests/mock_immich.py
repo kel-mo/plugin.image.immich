@@ -40,7 +40,8 @@ def make_assets():
 ASSETS = make_assets()
 TRASHED = dict(ASSETS[0], id='dead0000-0000-4000-8000-000000000000')
 ARCHIVED = [dict(ASSETS[1], id='a4c41fed-0000-4000-8000-000000000000')]
-PARTNERS = [dict(ASSETS[n], id='fa47e400-0000-4000-8000-00000000000{}'.format(n), owner='u2') for n in range(3)]
+PARTNERS = [dict(a, id='fa47e400-0000-4000-8000-{:012d}'.format(a['n']), owner='u2', taken=a['taken'] - timedelta(days=1095))
+            for a in ASSETS[:39]]                           # one of the same months as yours, and older ones
 VERSION = {'major': 4, 'minor': 0, 'patch': 1}
 UNSORTED = '/data/upload/11111111-2222-4333-8444-555555555555/ab/cd'
 TAGS = [{'id': '7a600000-0000-4000-8000-000000000001', 'name': 'Trips', 'value': 'Trips', 'members': ASSETS[10:30]},
@@ -52,7 +53,7 @@ TAGS = [{'id': '7a600000-0000-4000-8000-000000000001', 'name': 'Trips', 'value':
 def folder_of(a):
     """As a storage template sorts them, by year and month, but for a few it hasn't moved."""
     return UNSORTED if a['n'] % 50 == 49 else '/data/library/admin/{:%Y/%m}'.format(a['taken'])
-BY_ID = {a['id']: a for a in ASSETS}
+BY_ID = {a['id']: a for a in ASSETS + PARTNERS}
 ALBUMS = [{'id': 'album-1', 'albumName': 'Holidays', 'members': ASSETS[0:40]},
           {'id': 'album-2', 'albumName': 'Garden', 'members': ASSETS[40:52]},
           {'id': 'album-3', 'albumName': 'Empty', 'members': []}]
@@ -212,7 +213,7 @@ class Handler(BaseHTTPRequestHandler):
         if q.get('isFavorite') == 'true':
             items = [a for a in items if a['n'] % 5 == 0]
         if q.get('userId') == PARTNER['id']:
-            items = [a for a in items if a['n'] % 3 == 0]
+            items = PARTNERS
         elif q.get('userId'):
             return self.send(400, {'message': 'Not found or no timeline.read access'})
         if p == '/api/users/me':

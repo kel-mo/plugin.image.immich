@@ -1,6 +1,7 @@
 """Offline regression tests against the fake server; never the real one or the real Kodi settings."""
 import io
 import os
+import re
 import shutil
 import socket
 import struct
@@ -1314,27 +1315,47 @@ class Partners(NoProxy):
         self.assertEqual([label for label, _ in found], [mock_immich.PARTNER['name']])
         self.assertIn('user_id=' + mock_immich.PARTNER['id'], found[0][1])
 
-    def test_partner_years_months_and_photos_are_theirs(self):
-        uid = mock_immich.PARTNER['id']
-        theirs = {a['id'] for a in mock_immich.ASSETS if a['n'] % 3 == 0}
-        years = self.listing(lambda: plugin.timeline(self.client, user_id=uid))
-        self.assertTrue(years and all('user_id=' + uid in u for _, u in years))
-        year = years[0][0]
-        months = self.listing(lambda: plugin.timeline(self.client, year, user_id=uid))
-        self.assertTrue(months and all('user_id=' + uid in u for _, u in months))
-        bucket = dict(parse_qsl(months[0][1].split('?', 1)[1]))['bucket']
-        shown = plugin.source_assets(self.client, {'source': 'bucket', 'bucket': bucket, 'user_id': uid})
-        self.assertTrue(shown and {a['id'] for a in shown} <= theirs)
-        played = plugin.source_assets(self.client, {'source': 'year', 'year': year, 'user_id': uid})
-        self.assertTrue({a['id'] for a in shown} <= {a['id'] for a in played} <= theirs)
-        mine = plugin.source_assets(self.client, {'source': 'bucket', 'bucket': bucket})
-        self.assertGreater(len(mine), len(shown))
+    def follow(self, url):
+        """Open a link as Kodi does: its (label, link, list item) rows."""
+        params = dict(parse_qsl(url.split('?', 1)[1]))
+        del xbmcplugin.ITEMS[:]
+        plugin.browse(params['action'], params)
+        return [(li.label, u, li) for u, li, _ in xbmcplugin.ITEMS]
+
+    def assertTheirs(self, ids):
+        self.assertTrue(ids)
+        self.assertLessEqual(set(ids), {a['id'] for a in mock_immich.PARTNERS})
+
+    def assertPlaysTheirs(self, *commands):
+        for command in commands:
+            params = dict(parse_qsl(command.split('?', 1)[1].rstrip(')')))
+            self.assertTheirs([a['id'] for a in plugin.source_assets(self.client, params)])
+
+    def test_everything_behind_a_partner_is_theirs(self):
+        self.follow('?action=timeline')                                 # your own covers are there first
+        years = self.follow(self.follow('?action=partners')[0][1])
+        self.assertEqual([label for label, _, _ in years], ['2023', '2022'])
+        months = self.follow(years[0][1])
+        for _, _, li in years + months:
+            self.assertTheirs([li.art['thumb'].split('/assets/')[1].split('/')[0]])
+            self.assertPlaysTheirs(*(command for _, command in li.ctx))
+        with mock.patch.object(plugin, 'page_size', lambda: 2):
+            first = self.follow(months[0][1])
+            second = self.follow(first[-1][1])
+        self.assertEqual(first[-1][0], kodi.L(30011))                   # Next page
+        for rows in (first[:-1], second):
+            self.assertPlaysTheirs(rows[0][1])                          # Play slideshow
+            self.assertTheirs([li.props['immich.id'] for _, _, li in rows if li.props.get('immich.id')])
 
     def test_covers_kept_apart_per_user(self):
         uid = mock_immich.PARTNER['id']
         plugin.timeline(self.client)
         plugin.timeline(self.client, user_id=uid)
         self.assertTrue(os.path.exists(os.path.join(kodi.PROFILE, 'covers-{}.json'.format(uid))))
+
+    def test_the_readme_names_what_a_key_needs(self):
+        with open(os.path.join(ROOT, 'README.md'), encoding='utf-8') as f:
+            self.assertEqual(set(re.findall(r'`([a-z]+\.(?:read|view|download))`', f.read())), set(api.SCOPES))
 
 
 class PhotoOrder(NoProxy):
