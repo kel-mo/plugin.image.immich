@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.image.immich" name="Immich" version="0.3.26" provider-name="kel-mo">
+<addon id="plugin.image.immich" name="Immich" version="0.3.27" provider-name="kel-mo">
   <requires>
     <import addon="xbmc.python" version="3.1.1"/>
   </requires>
@@ -10,13 +10,17 @@
   <extension point="xbmc.ui.screensaver" library="screensaver.py"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">View your Immich photos and videos in Kodi</summary>
-    <description lang="en_GB">Browse the timeline, On this day, people and pets, places, albums, favourites, videos, tags, folders and archive of a self-hosted Immich server, or search by description. Watch them as a slideshow that crossfades and slowly pans and zooms across each photo, with photo details at the press of Info. View only: nothing is changed on the server. Menu tiles and photo backgrounds need Pillow in Kodi's Python; without it the plain photos are shown.</description>
+    <description lang="en_GB">Browse the timeline, On this day, people and pets, places, albums, favourites, partners' libraries, videos, tags, folders and archive of a self-hosted Immich server, or search by description. Watch them as a slideshow that crossfades and slowly pans and zooms across each photo, with photo details at the press of Info. View only: nothing is changed on the server. Menu tiles and photo backgrounds need Pillow in Kodi's Python; without it the plain photos are shown.</description>
     <disclaimer lang="en_GB">Requires an Immich server that you own or have an account on. Not affiliated with the Immich project.</disclaimer>
     <platform>all</platform>
     <license>GPL-2.0-or-later</license>
     <source>https://github.com/kel-mo/plugin.image.immich</source>
     <website>https://immich.app</website>
-    <news>v0.3.26
+    <news>v0.3.27
+- New menu: Partners, for the photos of people who share their Immich library with you. Thanks to JuanMa
+- Partners needs one more permission on the API key: partner.read. If you signed in with a password, sign in again
+- Photos stand still in the screensaver. To have them move, turn on "Pan and zoom" in the Screensaver settings
+v0.3.26
 - Sign in with your email and password. Kodi makes its own API key with them and doesn't keep the password
 - If you sign in to Immich another way, such as with Google, make an API key in a browser as before
 v0.3.25
@@ -33,11 +37,7 @@ v0.3.23
 - Full resolution keeps the crops and other edits made in Immich
 - Photos in lists are sharper
 v0.3.22
-- The add-on writes to Kodi's log only with debug logging on
-v0.3.21
-- Moving photo clips are off unless you turn on "Play moving photo clips" in the Slideshow settings
-- In the Kodi picture viewer with Full resolution, Ultra HDR photos can show in HDR on a future Kodi with HDR photo support
-- In the Kodi picture viewer with Full resolution, AVIF photos come as their preview, as some Kodi builds can't show AVIF</news>
+- The add-on writes to Kodi's log only with debug logging on</news>
     <assets>
       <icon>resources/icon.png</icon>
       <fanart>resources/fanart.jpg</fanart>
