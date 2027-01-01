@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tiny fake Immich server for offline tests: python3 tests/mock_immich.py [port]
 
-API key "test-key". Images are generated PNGs, videos a test clip.
+API key "test-key", or the email and password below. Images are generated PNGs, videos a test clip.
 """
 import hashlib
 import json
@@ -17,6 +17,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 KEY = 'test-key'
+EMAIL, PASSWORD = 'kodi@example.com', 'test password '
+SIGN_INS = {'passwordLogin': {'enabled': True}, 'oauth': {'enabled': True, 'buttonText': 'Login with Example'}}
+SESSIONS = set()
+MADE = {}                                # the keys made with a session: secret -> what was asked for
 RATIOS = [1.5, 0.75, 1.333, 1.0, 2.4, 0.5625]
 VIDEO = os.path.join('/tmp', 'mock-immich-clip.mp4')
 
@@ -183,7 +187,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authed(self):
-        return self.headers.get('x-api-key') == KEY
+        key = self.headers.get('x-api-key')
+        return key == KEY or key in MADE or self.in_session()
+
+    def in_session(self):
+        return (self.headers.get('Authorization') or '').replace('Bearer ', '') in SESSIONS
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -191,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
         p = u.path
         if p == '/api/server/version':
             return self.send(200, VERSION)
+        if p == '/api/public/config':
+            return self.send(200, SIGN_INS)
         if not self.authed():
             return self.send(401, {'message': 'Authentication required'})
         items = ARCHIVED if q.get('visibility') == 'archive' else ASSETS
@@ -201,7 +211,8 @@ class Handler(BaseHTTPRequestHandler):
         if p == '/api/users/me':
             return self.send(200, {'id': 'u1', 'name': 'Kodi Tester', 'email': 'kodi@example.com'})
         if p == '/api/api-keys/me':
-            return self.send(200, {'id': 'k1', 'name': 'test', 'permissions': ['all']})
+            made = MADE.get(self.headers.get('x-api-key'))
+            return self.send(200, dict(made, id='k2') if made else {'id': 'k1', 'name': 'test', 'permissions': ['all']})
         if p == '/api/timeline/buckets':
             counts = {}
             for a in items:
@@ -273,8 +284,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+        if u.path == '/api/auth/login':
+            if (body.get('email'), body.get('password')) != (EMAIL, PASSWORD):
+                return self.send(401, {'message': 'Incorrect email or password'})
+            SESSIONS.add('session-{}'.format(len(MADE)))
+            return self.send(201, {'accessToken': 'session-{}'.format(len(MADE)), 'name': 'Kodi Tester'})
         if not self.authed():
             return self.send(401, {'message': 'Authentication required'})
+        if u.path in ('/api/api-keys', '/api/auth/logout') and not self.in_session():
+            return self.send(403, {'message': 'Missing required permission'})
+        if u.path == '/api/api-keys':
+            MADE['made-{}'.format(len(MADE))] = body
+            return self.send(201, dict(body, id='k2', secret='made-{}'.format(len(MADE) - 1)))
+        if u.path == '/api/auth/logout':
+            SESSIONS.clear()
+            return self.send(200, {'successful': True})
         if u.path == '/api/search/random':
             items = filtered(body)
             return self.send(200, [asset_dto(a) for a in random.sample(items, min(int(body.get('size') or 250),

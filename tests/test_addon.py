@@ -2163,17 +2163,86 @@ class Screensaver(NoProxy):
 
 
 class SignIn(unittest.TestCase):
-    def test_api_key_hidden(self):
-        typed, answers = [], [MOCK, mock_immich.KEY]
+    def setUp(self):
+        mock_immich.MADE.clear()
+        for key in ('server_url', 'api_key', 'username', 'key_check'):
+            self.addCleanup(kodi.set_setting, key, kodi.setting(key))
 
-        def answer(dialog, heading, default='', **kwargs):
-            typed.append(kwargs)
+    def sign_in(self, answers, pick=None, device='Kodi (lounge)', **allowed):
+        """(signed in, what was asked and with which options, the choices offered, errors shown)"""
+        asked, offered, errors, answers = [], [], [], [MOCK] + answers
+
+        def typed(dialog, heading, default='', **kwargs):
+            asked.append((heading, default, kwargs.get('option')))
             return answers.pop(0)
 
-        with mock.patch.object(xbmcgui.Dialog, 'input', answer), \
-                mock.patch.object(kodi, 'fresh_setting', return_value=''):
-            self.assertTrue(signin.sign_in())
-        self.assertEqual(typed[1].get('option'), xbmcgui.ALPHANUM_HIDE_INPUT)
+        def select(dialog, heading, rows, **kwargs):
+            offered.extend((li.label, li.label2) for li in rows)
+            return pick
+
+        with mock.patch.object(xbmcgui.Dialog, 'input', typed), mock.patch.object(xbmcgui.Dialog, 'select', select), \
+                mock.patch.object(kodi, 'error', errors.append), mock.patch.object(xbmc, 'getInfoLabel', lambda label: device), \
+                mock.patch.dict(mock_immich.SIGN_INS, {k: {'enabled': v, 'buttonText': 'Login with Example'} for k, v in allowed.items()}):
+            done = signin.sign_in()
+        self.assertEqual(answers, [])
+        return done, asked, offered, errors
+
+    def test_password_makes_a_key_that_only_reads(self):
+        logged = []
+        with mock.patch.object(xbmc, 'log', lambda text, level=0: logged.append(text)):
+            done, asked, _, errors = self.sign_in([mock_immich.EMAIL, mock_immich.PASSWORD], pick=0)
+        self.assertEqual((done, errors), (True, []))
+        self.assertEqual(asked[2][2], xbmcgui.ALPHANUM_HIDE_INPUT)
+        (secret, made), = mock_immich.MADE.items()
+        self.assertEqual((kodi.setting('api_key'), kodi.setting('username')), (secret, 'Kodi Tester'))
+        self.assertEqual((made['name'], tuple(made['permissions'])), ('Kodi (lounge)', api.SCOPES))
+        self.assertTrue(signin.REQUIRED <= set(api.SCOPES))
+        self.assertEqual([p for p in api.SCOPES if not p.endswith(('.read', '.view', '.download'))], [])
+        self.assertFalse(mock_immich.SESSIONS)                              # signed out of the session again
+        kept = ' '.join(map(str, list(xbmcaddon.SETTINGS.values()) + logged))
+        self.assertNotIn(mock_immich.PASSWORD.strip(), kept)
+        self.assertNotIn('session-', kept)
+
+    def test_wrong_password_asks_again_with_the_email_kept(self):
+        done, asked, _, errors = self.sign_in([mock_immich.EMAIL, 'wrong', mock_immich.EMAIL, mock_immich.PASSWORD], pick=0)
+        self.assertEqual((done, errors), (True, [kodi.L(30636)]))
+        self.assertEqual(asked[3][:2], (kodi.L(30634), mock_immich.EMAIL))
+
+    def test_backing_out_changes_nothing(self):
+        before = dict(xbmcaddon.SETTINGS)
+        for answers, pick in (([], -1), ([''], 0), ([mock_immich.EMAIL, ''], 0), ([''], 1)):
+            with self.subTest(answers=answers, pick=pick):
+                self.assertEqual(self.sign_in(answers, pick)[0], False)
+        self.assertEqual((xbmcaddon.SETTINGS, mock_immich.MADE), (before, {}))
+
+    def test_offers_what_the_server_allows(self):
+        key, password = [mock_immich.KEY], kodi.L(30630)
+        _, _, offered, _ = self.sign_in(key, 1)
+        self.assertEqual([name for name, _ in offered], [password, kodi.L(30105)])
+        self.assertIn('Login with Example', offered[1][1])
+        _, _, offered, _ = self.sign_in(key, 1, oauth=False)
+        self.assertEqual(offered[1][1], kodi.L(30633))
+        _, _, offered, _ = self.sign_in(key, 0, passwordLogin=False)
+        self.assertEqual([name for name, _ in offered], [kodi.L(30105)])
+        done, asked, offered, _ = self.sign_in(key, passwordLogin=False, oauth=False)
+        self.assertEqual((done, offered, asked[1][2]), (True, [], xbmcgui.ALPHANUM_HIDE_INPUT))
+
+    def test_a_session_ends_even_when_no_key_is_made(self):
+        refused = mock.patch.object(api.ImmichClient, 'post', autospec=True, side_effect=lambda client, path, body=None, post=api.ImmichClient.post:
+                                    self.broken(path) or post(client, path, body))
+        with refused:
+            done, _, _, errors = self.sign_in([mock_immich.EMAIL, mock_immich.PASSWORD], pick=0)
+        self.assertEqual((done, errors, mock_immich.SESSIONS), (False, ['no key'], set()))
+
+    @staticmethod
+    def broken(path):
+        if path == '/api-keys':
+            raise api.ApiError('no key', 500)
+
+    def test_key_name(self):
+        for device, name in (('Kodi (lounge)', 'Kodi (lounge)'), ('Lounge', 'Kodi (Lounge)'), ('', 'Kodi')):
+            with mock.patch.object(xbmc, 'getInfoLabel', lambda label: device):
+                self.assertEqual(signin.key_name(), name)
 
 
 if __name__ == '__main__':

@@ -17,6 +17,9 @@ from . import kodi, proxy
 MIN_SERVER = (4, 0, 1)                   # the oldest release Immich still fixes: raise it with each of ours
 TIMEOUT = 30
 PAGE = 1000
+SCOPES = ('asset.read', 'asset.view', 'asset.download', 'album.read', 'user.read', 'person.read', 'memory.read',
+          'tag.read', 'folder.read')                      # for the keys we make: reading only
+
 
 class ApiError(Exception):
     def __init__(self, message, status=None, detail=None):
@@ -79,6 +82,7 @@ class ImmichClient:
     def __init__(self, base_url=None, api_key=None, timeout=TIMEOUT):
         self.base_url = clean_url(base_url if base_url is not None else kodi.setting('server_url'))
         self.api_key = api_key if api_key is not None else kodi.setting('api_key')
+        self.session = None
         self.timeout = timeout
         self.ssl_ctx = ssl.create_default_context()
 
@@ -91,7 +95,9 @@ class ImmichClient:
     def headers(self, extra=None):
         h = {'Accept': 'application/json',
              'User-Agent': '{}/{}'.format(kodi.ADDON_ID, kodi.ADDON_VERSION)}
-        if self.api_key:
+        if self.session:
+            h['Authorization'] = 'Bearer ' + self.session
+        elif self.api_key:
             h['x-api-key'] = self.api_key
         if extra:
             h.update(extra)
@@ -150,6 +156,24 @@ class ImmichClient:
 
     def key_info(self):
         return self.get('/api-keys/me')
+
+    def sign_ins(self):
+        """The sign-ins the server allows: (by password, the name of its OIDC button or None)."""
+        config = self.get('/public/config') or {}
+        oauth = config.get('oauth') or {}
+        return (config.get('passwordLogin') or {}).get('enabled'), (oauth.get('buttonText') or 'OAuth') if oauth.get('enabled') else None
+
+    def make_key(self, email, password, name):
+        """Signs in just long enough to make an API key that can only read; the password goes no further."""
+        self.session = self.post('/auth/login', {'email': email, 'password': password})['accessToken']
+        try:
+            return self.post('/api-keys', {'name': name, 'permissions': SCOPES})['secret']
+        finally:
+            try:
+                self.post('/auth/logout')
+            except ApiError as e:
+                kodi.log('signing out of the session failed: {}'.format(e))
+            self.session = None
 
     def can_download(self):
         """Whether the key may fetch originals, which fullsize redirects to."""

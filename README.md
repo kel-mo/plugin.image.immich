@@ -9,7 +9,8 @@ description ("beach at sunset"). Or sit
 back and watch them as a slideshow that crossfades and slowly pans and zooms
 across each photo.
 
-View only: the add-on never changes anything on the server.
+View only: the add-on never changes your photos or albums. The one thing it can
+add is its own API key, when you sign in with a password.
 
 Needs the latest Immich, 4.0.1 or newer, and Kodi 22.
 
@@ -24,14 +25,17 @@ Needs the latest Immich, 4.0.1 or newer, and Kodi 22.
 
 ## Sign in
 
-1. In Immich, open *Account settings → API keys* and create a key. It needs
-   at least `asset.read`, `asset.view`, `album.read` and `user.read`. Add
-   `asset.download` for full resolution photos, `person.read` for people,
-   `memory.read` for *On this day*, `tag.read` for tags and `folder.read` for
-   folders.
-2. Open Immich under *Pictures* in Kodi and choose *Sign in*, or open the
-   add-on settings.
-3. Enter your server address and the API key.
+Open Immich under *Pictures* in Kodi, choose *Sign in* and enter your server
+address. Then pick one:
+
+- **Email and password.** Kodi uses them once to make its own API key, which can
+  only read, and doesn't keep the password. The key is in Immich under *Account
+  settings → API keys*; delete it there when you no longer need it.
+- **API key**, also for those who sign in to Immich with OAuth / OIDC. In a
+  browser, open *Account settings → API keys* and create a key. It needs at least
+  `asset.read`, `asset.view`, `album.read` and `user.read`. Add `asset.download`
+  for full resolution photos, `person.read` for people, `memory.read` for *On
+  this day*, `tag.read` for tags and `folder.read` for folders.
 
 ## Slideshow
 

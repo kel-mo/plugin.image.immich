@@ -382,6 +382,34 @@ msgctxt "#30627"
 msgid "The API key is not allowed to do this. Check its permissions in Immich."
 msgstr ""
 
+msgctxt "#30630"
+msgid "Email and password"
+msgstr ""
+
+msgctxt "#30631"
+msgid "Kodi makes its own API key with them and doesn't keep the password"
+msgstr ""
+
+msgctxt "#30632"
+msgid "If you use \"{0}\": sign in to Immich in a browser and make a key under Account settings > API keys"
+msgstr ""
+
+msgctxt "#30633"
+msgid "Made in Immich under Account settings > API keys"
+msgstr ""
+
+msgctxt "#30634"
+msgid "Email"
+msgstr ""
+
+msgctxt "#30635"
+msgid "Password"
+msgstr ""
+
+msgctxt "#30636"
+msgid "The email or password is wrong"
+msgstr ""
+
 # Viewer 30700-30799
 
 msgctxt "#30700"
