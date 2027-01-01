@@ -1,6 +1,6 @@
-<img src="resources/icon.png" alt="Immich icon" width="128" align="right">
+<img src="resources/icon.png" alt="Immich Viewer icon" width="128" align="right">
 
-# Immich
+# Immich Viewer
 
 View the photos and videos of your self-hosted [Immich](https://immich.app)
 server on Kodi. Browse *On this day*, the timeline, people and pets, places,
@@ -21,11 +21,11 @@ Needs the latest Immich, 4.0.1 or newer, and Kodi 22.
    <https://kel-mo.github.io/repository.kelmo/>.
 3. *Add-ons → Install from zip file* and pick that zip.
 4. *Install from repository → kel-mo Add-on Repository → Picture add-ons →
-   Immich → Install*.
+   Immich Viewer → Install*.
 
 ## Sign in
 
-Open Immich under *Pictures* in Kodi, choose *Sign in* and enter your server
+Open Immich Viewer under *Pictures* in Kodi, choose *Sign in* and enter your server
 address. Then pick one:
 
 - **Email and password.** Kodi uses them once to make its own API key, which can
